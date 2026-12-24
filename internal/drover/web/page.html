@@ -1,0 +1,1004 @@
+{{define "page"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{with .Title}}{{.}} · {{end}}drover</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+{{if .Terminal}}<link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
+<script src="/static/vendor/xterm/xterm.js" defer></script>
+<script src="/static/vendor/xterm/addon-fit.js" defer></script>
+<script src="/static/terminal.js" defer></script>{{end}}
+</head>
+<body{{if .Live}} data-live{{end}}{{with .Job}}{{if not .Done}} data-job="{{.Href}}" data-from="{{.Sent}}"{{end}}{{end}}>
+<div id="live">{{template "live" .}}</div>
+<section id="drawer" class="drawer" aria-label="Action output" hidden>
+<div class="drawer-head">
+<span class="dot run" id="drawer-dot"></span>
+<strong id="drawer-title"></strong>
+<span id="drawer-status" class="muted" role="status"></span>
+<span class="spacer"></span>
+<a id="drawer-link" class="btn small" href="/">Open page</a>
+<button type="button" class="btn small" id="drawer-fold" aria-expanded="true">Minimise</button>
+<button type="button" class="btn small" id="drawer-close">Close</button>
+</div>
+<div class="drawer-body">
+<p class="command mono" id="drawer-command"></p>
+<pre id="drawer-out" class="terminal"></pre>
+</div>
+</section>
+<dialog id="jump" aria-label="Search">
+<input type="search" id="jump-input" placeholder="Search stacks, pages and actions, e.g. web logs" autocomplete="off" spellcheck="false" aria-label="Search stacks, pages and actions" aria-controls="jump-list">
+<div id="jump-list" class="jump-list"></div>
+<p class="jump-help"><kbd>↑</kbd> <kbd>↓</kbd> choose <kbd>Enter</kbd> open <kbd>Esc</kbd> close</p>
+</dialog>
+<dialog id="menu" aria-labelledby="menu-title">
+<div class="menu-top"><h2 id="menu-title"></h2><button type="button" class="btn small" id="menu-close">Close</button></div>
+<div id="menu-items"></div>
+</dialog>
+<dialog id="help" aria-labelledby="help-title">
+<form method="dialog">
+<h2 id="help-title">Keyboard shortcuts</h2>
+<dl class="keys">
+<dt><kbd>/</kbd> or <kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>Search stacks, pages and this page's actions</dd>
+<dt><kbd>1</kbd></dt><dd>Overview</dd>
+<dt><kbd>2</kbd></dt><dd>Stacks</dd>
+<dt><kbd>3</kbd></dt><dd>Volumes</dd>
+<dt><kbd>o</kbd></dt><dd>Output of your last action</dd>
+<dt><kbd>r</kbd></dt><dd>Reload the page</dd>
+<dt><kbd>Esc</kbd></dt><dd>Go back up a level</dd>
+<dt><kbd>?</kbd></dt><dd>Show this list</dd>
+</dl>
+<div class="dialog-buttons"><button class="btn">Close</button></div>
+</form>
+</dialog>
+<dialog id="ask">
+<form method="dialog">
+<h2 id="ask-title"></h2>
+<p id="ask-text"></p>
+<p id="ask-command" class="command mono"></p>
+<label id="ask-field"><span id="ask-label"></span><input name="value" autocomplete="off"></label>
+<fieldset id="ask-options" hidden></fieldset>
+<div class="dialog-buttons">
+<button value="cancel" formnovalidate class="btn">Cancel</button>
+<button value="ok" id="ask-ok" class="btn primary">Run</button>
+</div>
+</form>
+</dialog>
+<dialog id="import">
+<form method="post" enctype="multipart/form-data">
+<h2 id="import-title"></h2>
+<p id="import-text"></p>
+<input type="hidden" name="node">
+<label>Strip components<input name="strip" type="number" min="0" max="255" placeholder="0" autocomplete="off"></label>
+<label class="opt" id="import-peer"><input type="checkbox" name="without_peer" value="1">Run without the unreachable members</label>
+<label>Uncompressed tar<input type="file" name="file" required></label>
+<div class="dialog-buttons">
+<button type="button" id="import-cancel" class="btn">Cancel</button>
+<button type="submit" id="import-ok" class="btn danger-btn">Import</button>
+</div>
+</form>
+</dialog>
+</body>
+</html>
+{{end}}
+
+{{define "live"}}
+<div class="app{{if .Busy}} busy{{end}}"{{if .Side.PeerDown}} data-peer-down{{end}}>
+<aside class="side">
+<div class="side-top">
+<a href="/" class="brand">drover</a>
+<span class="side-buttons"><button type="button" class="btn small" data-jump>Search</button><button type="button" class="btn small" data-nav-toggle>Menu</button></span>
+</div>
+<button type="button" class="jump-open" data-jump><span>Search…</span><kbd>/</kbd></button>
+<nav class="side-nav">
+<a href="/" class="side-item{{if .Side.Overview}} active{{end}}">{{template "icon" "overview"}}<span class="label">Overview</span></a>
+<a href="/stacks" class="side-item{{if .Side.StacksPage}} active{{end}}">{{template "icon" "stacks"}}<span class="label">Stacks</span></a>
+<a href="/volumes" class="side-item{{if .Side.Volumes}} active{{end}}">{{template "icon" "volumes"}}<span class="label">Volumes</span></a>
+<a href="/backups" class="side-item{{if .Side.Backups}} active{{end}}">{{template "icon" "backups"}}<span class="label">Backups</span></a>
+<a href="/networks" class="side-item{{if .Side.Networks}} active{{end}}">{{template "icon" "networks"}}<span class="label">Networks</span></a>
+<a href="/unmanaged" class="side-item{{if .Side.Unmanaged}} active{{end}}">{{template "icon" "unmanaged"}}<span class="label">Unmanaged containers</span></a>
+<a href="/cluster" class="side-item{{if .Side.ClusterPage}} active{{end}}">{{template "icon" "cluster"}}<span class="label">Cluster</span></a>
+{{with .Side.Attention}}
+<h3>Needs attention</h3>
+{{range .}}{{template "sideitem" .}}{{end}}
+{{end}}
+{{with .Side.Nodes}}
+<h3>Nodes</h3>
+{{range .}}{{template "sideitem" .}}{{end}}
+{{end}}
+{{with .Side.Jobs}}
+<h3>Your actions</h3>
+{{range .}}<a href="{{.Href}}" class="side-item{{if .Active}} active{{end}}" title="{{.Label}} {{.Subject}}"><span class="dot {{.Tone}}"></span><span class="label">{{.Label}}{{with .Subject}} <span class="muted">{{.}}</span>{{end}}</span><span class="note">{{.When}}</span></a>
+{{end}}{{end}}
+</nav>
+<div class="side-foot">{{if .Live}}<span class="live"><span class="dot ok"></span>Updated {{.Updated}}</span>{{end}}<button type="button" data-help title="Keyboard shortcuts">Help <kbd>?</kbd></button></div>
+</aside>
+<div id="jump-items" hidden>{{range .Side.Stacks}}<a href="{{.Href}}" data-kind="Stack"{{if .Sections}} data-sections{{end}} data-tone="{{.Tone}}" data-note="{{.Note}}">{{.Label}}</a>{{end}}{{range .Side.Nodes}}<a href="{{.Href}}" data-kind="Node" data-tone="{{.Tone}}" data-note="{{.Note}}">{{.Label}}</a>{{end}}
+<a href="/volumes#storage" data-kind="Volumes" data-words="disk space images build cache reclaimable">Docker storage</a>
+<a href="/networks#ports" data-kind="Networks">Published ports</a>
+<a href="/networks#connectivity" data-kind="Networks" data-words="wireguard ping">Connectivity between nodes</a>
+<a href="/cluster#credentials" data-kind="Cluster" data-words="dns git token notify restic password">Credentials</a>
+<a href="/cluster#backup-key" data-kind="Cluster" data-words="age identity">Backup key</a>
+<a href="/cluster#encrypt" data-kind="Cluster" data-words="sops age">Encrypt a secrets document</a>
+</div>
+{{with .Latest}}<a href="{{.Href}}" id="latest" hidden>latest</a>{{end}}
+{{with .Back}}<a href="{{.}}" id="back" hidden>back</a>{{end}}
+
+<main class="main">
+{{if eq .View "overview"}}{{template "overview" .}}
+{{else if eq .View "stacks"}}{{template "stacks" .}}
+{{else if eq .View "stack"}}{{template "stack" .}}
+{{else if eq .View "service"}}{{template "service" .}}
+{{else if eq .View "node"}}{{template "node" .}}
+{{else if eq .View "volumes"}}{{template "volumes" .}}
+{{else if eq .View "unmanaged"}}{{template "unmanaged" .}}
+{{else if eq .View "networks"}}{{template "networks" .}}
+{{else if eq .View "backups"}}{{template "backups" .}}
+{{else if eq .View "files"}}{{template "files" .}}
+{{else if eq .View "keys"}}{{template "keys" .}}
+{{else if eq .View "cluster"}}{{template "cluster" .}}
+{{else if eq .View "job"}}{{template "job" .Job}}
+{{else if eq .View "logs"}}{{template "logs" .Logs}}
+{{else if eq .View "terminal"}}{{template "terminal" .Terminal}}
+{{end}}
+</main>
+</div>{{end}}
+
+{{define "sideitem"}}<a href="{{.Href}}" class="side-item{{if .Active}} active{{end}}"{{with .Title}} title="{{.}}"{{end}}><span class="dot {{.Tone}}"></span><span class="label">{{.Label}}</span>{{with .Note}}<span class="note t-{{$.Tone}}">{{.}}</span>{{end}}</a>
+{{end}}
+
+{{define "crumbs"}}{{with .Crumbs}}<nav class="crumbs">{{range .}}<a href="{{.Href}}">{{.Label}}</a><span>/</span>{{end}}</nav>{{end}}{{end}}
+
+{{define "notices"}}
+{{with .Busy}}<div class="notice info"><strong>Busy.</strong> {{.}}</div>{{end}}
+{{with .Err}}<div class="notice bad"><strong>Error.</strong> {{.}}</div>{{end}}
+{{with .Diverged}}<div class="notice bad">{{.}}</div>{{end}}
+{{range .Warnings}}<div class="notice warn">{{.}}</div>{{end}}
+{{end}}
+
+{{define "state"}}<span class="state s-{{.Tone}}"><span class="dot {{.Tone}}"></span>{{with .Label}}<span class="t-{{$.Tone}}">{{.}}</span>{{end}}</span>{{end}}
+
+{{define "stacktabs"}}<nav class="tabs" aria-label="Sections">
+{{template "tab" dict "Nav" . "To" "services" "Label" "Services" "Count" .Services}}
+{{if .Jobs}}{{template "tab" dict "Nav" . "To" "jobs" "Label" "Jobs" "Count" .Jobs}}{{end}}
+{{template "tab" dict "Nav" . "To" "volumes" "Label" "Volumes"}}
+{{with .BackupsHref}}<a href="{{.}}"{{if eq $.Active "backups"}} aria-current="page"{{end}}>Backups</a>{{end}}
+{{with .NetworksHref}}<a href="{{.}}"{{if eq $.Active "networks"}} aria-current="page"{{end}}>Networks</a>{{end}}
+{{template "tab" dict "Nav" . "To" "deployments" "Label" "Deployments"}}
+{{template "tab" dict "Nav" . "To" "resources" "Label" "Resources"}}
+{{template "tab" dict "Nav" . "To" "settings" "Label" "Config & secrets"}}
+</nav>{{end}}
+
+{{define "tab"}}<a href="{{.Nav.At}}#{{.To}}"{{if not .Nav.At}} data-tab-link="{{.To}}"{{end}}{{if eq .Nav.Active .To}} aria-current="page"{{end}}>{{.Label}}{{with .Count}} <span class="count">{{.}}</span>{{end}}</a>{{end}}
+
+{{define "overview"}}
+<header class="head"><div><h1>Overview</h1></div>{{with .Overview}}{{with .Actions}}{{template "actions" .}}{{end}}{{end}}</header>
+{{template "notices" .}}
+{{with .Summary}}
+<div class="cards">
+{{range .Tiles}}<a class="card tile" href="{{.Href}}"><span class="muted">{{.Label}}</span><span class="tile-value">{{.Value}}</span><span class="{{if .Tone}}t-{{.Tone}}{{else}}muted{{end}}">{{.Note}}</span></a>
+{{end}}</div>
+{{with $.Overview.Problems}}<section class="attention">
+<h2>Needs attention</h2>
+{{template "problems" .}}
+</section>{{else}}{{if not $.Err}}<section><p class="empty"><span class="state"><span class="dot ok"></span>Nothing needs attention.</span></p></section>{{end}}{{end}}
+{{if .Nodes}}<section>
+<h2>Nodes</h2>
+<div class="tw"><table data-table="nodes">
+<thead><tr><th>Node</th><th>State</th><th class="num">Stacks</th><th class="num">CPU</th><th class="num">Memory</th><th>Disk</th><th>Build</th></tr></thead>
+<tbody>
+{{range .Nodes}}<tr data-href="{{.Href}}">
+<td class="name"><a href="{{.Href}}">{{.Name}}</a></td>
+<td>{{template "state" dict "Tone" .Tone "Label" .State}}</td>
+<td class="num">{{.Stacks}}</td>
+<td class="num">{{.CPU}}</td>
+<td class="num">{{.Memory}}</td>
+<td class="disk" data-sort="{{.DiskUsed}}">{{if .Disk}}<meter min="0" max="100" value="{{.DiskUsed}}" aria-label="Disk used"></meter> <span class="{{if .DiskLow}}t-warn{{else}}muted{{end}}">{{.Disk}}</span>{{else}}<span class="muted">{{.DiskNote}}</span>{{end}}</td>
+<td class="muted">{{.Build}}</td>
+</tr>
+{{end}}</tbody>
+</table></div>
+<p class="hint muted foot">CPU is relative to one core. CPU, memory, disk, volume and backup figures refresh every minute.</p>
+</section>{{end}}
+{{end}}{{end}}
+
+{{define "stacks"}}
+{{with .Overview}}
+<header class="head">
+<div>
+<h1>Stacks</h1>
+<p class="meta">{{.Stacks}} stacks, {{.StacksOK}} running normally</p>
+</div>
+{{with .Actions}}{{template "actions" .}}{{end}}
+</header>
+{{template "notices" $}}
+{{if .Rows}}<section>
+<div class="panel-head"><h2>All stacks</h2>{{template "filter" dict "For" "stacks" "Hint" "Filter by name, node or state"}}</div>
+{{template "stacktable" dict "Rows" .Rows}}
+</section>{{else if not $.Err}}<section><p class="empty">No stacks.</p></section>{{end}}
+{{end}}{{end}}
+
+{{define "stack"}}
+{{template "crumbs" .}}
+{{with .Stack}}
+<header class="head">
+<div>
+<h1>{{.Name}}</h1>
+<p class="meta">{{template "state" dict "Tone" .StateTone "Label" .State}}<span class="sep">·</span>{{.Mode}}{{with .Owner}}&nbsp;on&nbsp;<a href="{{.Href}}">{{.Label}}</a>{{end}}{{with .Git}}<span class="sep">·</span><span class="t-{{$.Stack.GitTone}}">{{.}}</span>{{end}}{{if .Unregistered}}<span class="sep">·</span><span class="t-warn">Unregistered</span>{{end}}</p>
+</div>
+<div class="row-actions">{{if $.CanLogs}}<a class="btn" href="{{logsHref .Name "" $.LogsNode}}">Logs</a>{{end}}{{with .Actions}}{{template "actions" .}}{{end}}</div>
+</header>
+{{template "notices" $}}
+{{with .ConfigError}}<div class="notice bad"><strong>Invalid compose file.</strong> {{.}}</div>{{end}}
+{{range .Notes}}<div class="notice warn">{{.}}</div>{{end}}
+{{with $.StackNav}}{{template "stacktabs" .}}{{end}}
+
+<div data-tab="services">
+{{with .Differences}}
+<section>
+<h2>Pending changes</h2>
+<p class="hint muted lead">What an apply would change, as the containers differ from the checkout.</p>
+{{range .}}<h3>{{.Node}}</h3>
+{{if .Error}}<p class="t-warn">Cannot compare: {{.Error}}</p>{{else}}
+<div class="tw"><table>
+<thead><tr><th>Change</th><th>Resource</th><th>Reason</th><th>Used by</th></tr></thead>
+<tbody>
+{{range .Changes}}<tr><td>{{template "state" dict "Tone" .Tone "Label" .Action}}</td><td class="name">{{if ne .Kind "service"}}{{.Kind}} {{end}}{{.Name}}</td><td class="long">{{.Why}}</td><td class="muted">{{.UsedBy}}</td></tr>
+{{end}}</tbody>
+</table></div>
+{{with .Commits}}<p class="hint muted">{{.}}</p>{{end}}{{end}}
+{{end}}
+</section>
+{{end}}
+
+{{with .States}}<div class="cards">
+{{range .}}<a class="card" href="{{.Href}}"><span class="card-title"><span class="dot {{.Tone}}"></span>{{.Node}}</span><span class="{{if or (eq .Tone "warn") (eq .Tone "bad")}}t-{{.Tone}}{{else}}muted{{end}}">{{.Label}}</span></a>
+{{end}}</div>{{end}}
+<section>
+<div class="panel-head"><h2>Services</h2>{{range .Services}}{{if .Shared}}{{$s := .}}{{with .Actions}}{{template "menu" dict "A" . "Small" true "Label" (print $s.Name " actions")}}{{end}}{{end}}{{end}}</div>
+{{if .Services}}
+<div class="tw"><table data-table="services">
+<thead><tr><th>Service</th><th>State</th><th class="num">CPU</th><th class="num">Memory</th><th>Node</th><th class="clip">Image</th><th></th></tr></thead>
+<tbody>
+{{range $s := .Services}}{{range $i, $c := .Containers}}<tr data-href="{{$s.Href}}">
+<td class="name"><a href="{{$s.Href}}"{{if eq $i 0}} data-find="{{$s.Name}}" data-kind="Service"{{end}}>{{$s.Name}}</a></td>
+<td>{{template "containerstate" .}}</td>
+{{template "usagecells" dict "C" . "Loading" $.Loading}}
+<td>{{with .Node}}<a href="{{$c.NodeHref}}">{{.}}</a>{{end}}</td>
+<td class="mono muted clip" title="{{.Image}}">{{.Image}}</td>
+<td class="actions"><div class="row-actions">{{if $.CanLogs}}<a class="btn small" href="{{logsHref $.Stack.Name $s.Name $c.Node}}" data-find="{{$s.Name}} logs{{with $c.Node}} on {{.}}{{end}}">Logs</a>{{end}}{{if and $.CanTerminal $c.Node}}<a class="btn small" href="{{terminalHref $.Stack.Name $s.Name $c.Node}}" data-find="{{$s.Name}} terminal on {{$c.Node}}">Terminal</a>{{end}}{{if not $s.Shared}}{{with $s.Actions}}{{template "menu" dict "A" .}}{{end}}{{end}}</div></td>
+</tr>
+{{end}}{{end}}
+</tbody>
+</table></div>
+{{else}}<p class="empty">No services.</p>{{end}}
+</section>
+</div>
+
+{{if .Jobs}}<div data-tab="jobs" hidden>
+{{range $j := .Jobs}}<section>
+<div class="panel-head"><h2>{{.Name}}</h2><div class="row-actions">{{if $.CanLogs}}<a class="btn small" href="{{logsHref $.Stack.Name .Name ""}}">Logs</a>{{end}}{{template "jobactions" .Actions}}</div></div>
+{{if .Schedules}}<div class="tw"><table>
+<thead><tr><th>Node</th><th>Schedule</th><th>Next run</th><th>Last success</th><th>History</th><th></th></tr></thead>
+<tbody>
+{{range .Schedules}}<tr><td class="name">{{.Node}}</td><td>{{.ScheduleState}}</td><td>{{.Next}}</td><td>{{.Success}}</td><td>
+{{with .Error}}<div class="t-warn">{{.}}</div>{{end}}
+{{if .Runs}}<details data-key="job-history-{{.Name}}-{{.Node}}"><summary>{{(index .Runs 0).State}} · {{(index .Runs 0).Duration}}</summary>
+<div class="tw"><table><thead><tr><th>State</th><th>Started</th><th>Finished</th><th>Duration</th></tr></thead><tbody>{{range .Runs}}<tr><td>{{.State}}{{with .Error}}<div class="t-warn">{{.}}</div>{{end}}</td><td>{{.Started}}</td><td>{{.Finished}}</td><td>{{.Duration}}</td></tr>{{end}}</tbody></table></div>{{if .MoreRuns}}<p class="muted">Showing latest 50 runs.</p>{{end}}</details>{{else}}—{{end}}</td><td class="actions">{{with .Actions}}{{template "menu" dict "A" .}}{{end}}</td></tr>
+{{end}}
+</tbody></table></div>{{else if $.Loading}}<p class="empty" role="status">Loading…</p>{{end}}
+{{if .Containers}}<div class="tw"><table>
+<thead><tr><th>Run container</th><th>Node</th><th class="clip">Image</th><th></th></tr></thead>
+<tbody>
+{{range $c := .Containers}}<tr>
+<td>{{template "containerstate" .}}</td>
+<td>{{with .Node}}<a href="{{$c.NodeHref}}">{{.}}</a>{{end}}</td>
+<td class="mono muted clip" title="{{.Image}}">{{.Image}}</td>
+<td class="actions">{{if $.CanLogs}}<a class="btn small" href="{{logsHref $.Stack.Name $j.Name $c.Node}}">Logs</a>{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table></div>{{else}}<p class="empty">No retained run containers.</p>{{end}}
+</section>
+{{end}}
+</div>{{end}}
+
+<div data-tab="volumes" hidden>
+{{with .Volumes}}
+<section>
+<div class="panel-head"><h2>Volumes</h2></div>
+<div class="tw"><table data-table="volumes">
+<thead><tr><th>Volume</th><th>Name</th><th>Node</th><th>State</th><th>Size</th><th>Used by</th><th></th></tr></thead>
+<tbody>
+{{range $g := .}}{{range .Volumes}}<tr>
+<td class="name">{{or .Key .Name}}</td>
+<td class="mono muted">{{if .Key}}{{if .FilesHref}}<a href="{{.FilesHref}}" title="Browse files">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{end}}</td>
+<td>{{with $g.Node}}<a href="{{$g.NodeHref}}">{{.}}</a>{{end}}</td>
+<td>{{template "state" dict "Tone" .Tone "Label" .State}}</td>
+<td class="size">{{or .Size "—"}}</td>
+<td class="muted long">{{.Users}}</td>
+<td class="actions">{{with .Actions}}{{template "menu" dict "A" .}}{{end}}</td>
+</tr>
+{{end}}{{end}}
+</tbody>
+</table></div>
+</section>
+{{else}}<section><h2>Volumes</h2><p class="empty">No volumes.</p></section>{{end}}
+</div>
+
+<div data-tab="deployments" hidden>
+{{if .DeploymentsLoading}}<section><h2>Deployment history</h2><p class="empty" role="status">Loading…</p></section>{{end}}
+{{if or .Deployments .DeploymentsErr}}
+<section>
+<h2>Deployment history</h2>
+{{with .DeploymentsErr}}<div class="notice warn inset">Deployment history unavailable: {{.}}</div>{{end}}
+{{with .Deployments}}
+{{range $node, $err := .Errors}}<div class="notice warn inset">{{$node}}: {{$err}}</div>{{end}}
+{{if .Deployments}}
+<div class="tw"><table>
+<thead><tr><th>Time</th><th>Node</th><th>Trigger</th><th>Outcome</th><th>Changes</th></tr></thead>
+<tbody>
+{{range .Deployments}}<tr>
+<td>{{.When}}{{with .Duration}}<div class="muted">{{.}}</div>{{end}}</td>
+<td>{{.Node}}</td>
+<td>{{.Source}}{{with .Commit}}<div class="muted long"><span class="mono" title="{{.Hash}}">{{.Short}}</span> {{.Subject}}{{if .Modified}} (Compose file modified){{end}}</div>{{end}}</td>
+<td>{{template "state" dict "Tone" .Tone "Label" .Outcome}}</td>
+<td class="long">{{range .Changes}}<div title="{{.Image}}{{with .Previous}} previous {{.}}{{end}}{{with .Current}} current {{.}}{{end}}">{{.Service}} <span class="mono muted">{{.Digests}}</span> <span class="t-{{.Tone}}">{{.State}}</span></div>{{end}}{{with .Failure}}<div class="t-bad">{{.}}</div>{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table></div>
+{{else}}<p class="empty">No deployments recorded.</p>{{end}}
+{{end}}
+</section>
+{{end}}
+{{if not (or .DeploymentsLoading .Deployments .DeploymentsErr)}}<section><h2>Deployment history</h2><p class="empty">Not available.</p></section>{{end}}
+</div>
+
+<div data-tab="resources" hidden>
+{{template "resourceusage" $}}
+</div>
+
+<div data-tab="settings" hidden>
+<section>
+<h2>Details</h2>
+<dl class="kv">
+<dt>Mode</dt><dd>{{.Mode}}</dd>
+<dt>Placement</dt><dd>{{range $i, $n := .Nodes}}{{if $i}}, {{end}}<a href="{{$n.Href}}"{{if eq $n.Tone "bad"}} class="t-bad"{{end}}{{with $n.Title}} title="{{.}}"{{end}}>{{$n.Label}}</a>{{else}}<span class="muted">None</span>{{end}}</dd>
+{{with .File}}<dt>Compose file</dt><dd class="mono">{{.}}</dd>{{end}}
+{{if .SecretFiles}}<dt>Secrets</dt><dd>{{range .SecretFiles}}<div><span class="mono">{{.Name}}</span>{{with .Keys}}: <span class="mono muted">{{range $i, $k := .}}{{if $i}}, {{end}}{{$k}}{{end}}</span>{{end}}</div>{{end}}</dd>{{else}}{{with .Secrets}}<dt>Secrets</dt><dd>{{.}} file{{if ne . 1}}s{{end}}</dd>{{end}}{{end}}
+</dl>
+</section>
+
+{{with .EncryptHref}}{{$d := $.Stack}}
+<section>
+<h2>Set a secret</h2>
+<form method="post" action="{{.}}" class="forms file-form" data-keep="encrypt" data-locked>
+<label>Key<input name="key" class="mono short" placeholder="API_TOKEN" required pattern="[A-Za-z_][A-Za-z0-9_]*" autocomplete="off" spellcheck="false"></label>
+<label>Value<input name="value" type="password" class="mono wide" required autocomplete="new-password"></label>
+{{with $d.SecretNames}}<label>Secret<select name="secret">{{range .}}<option>{{.}}</option>{{end}}</select></label>{{else}}{{if $d.AskSecret}}<label>Secret<input name="secret" class="mono short" required autocomplete="off"></label>{{end}}{{end}}
+{{template "peeropt" $.Side.PeerDown}}
+<button type="submit" class="btn">Encrypt</button>
+</form>
+<p class="hint muted">The value is encrypted to the stack's node keys before it is sent on, then the secrets file is committed and pushed, as <span class="mono">drover stack {{$d.Name}} encrypt</span> does.</p>
+</section>
+{{end}}
+
+{{with .DNS}}
+<section>
+<h2>DNS</h2>
+{{if .Unmanaged}}<p class="empty">{{range $i, $h := .Hosts}}{{if $i}}, {{end}}{{$h}}{{end}}: not managed for stacks that run on every node.</p>
+{{else if .Error}}<div class="notice warn">{{.Error}}</div>
+{{else}}
+<div class="tw"><table>
+<tbody>
+{{range .Records}}<tr><td class="name">{{.Host}}</td><td class="mono muted">{{.Record}}</td><td>{{if .Problem}}{{template "state" dict "Tone" "bad" "Label" .Problem}}{{else}}{{template "state" dict "Tone" "ok" "Label" "OK"}}{{end}}</td></tr>
+{{else}}<tr><td class="muted">No records.</td></tr>{{end}}
+</tbody>
+</table></div>
+{{end}}
+</section>
+{{end}}
+</div>
+{{else}}
+<header class="head"><div><h1>{{.Title}}</h1></div></header>
+{{template "notices" .}}
+{{end}}{{end}}
+
+{{define "service"}}
+{{template "crumbs" .}}
+{{with .Service}}
+<header class="head">
+<div>
+<h1>{{.Name}}</h1>
+<p class="meta">{{template "state" dict "Tone" .Tone "Label" ""}}&nbsp;Service in&nbsp;<a href="{{.StackHref}}">{{.Stack}}</a></p>
+</div>
+<div class="row-actions">{{if $.CanTerminal}}<a class="btn" href="{{terminalHref .Stack .Name $.LogsNode}}">Terminal</a>{{end}}{{if $.CanLogs}}<a class="btn" href="{{logsHref .Stack .Name $.LogsNode}}">Logs</a>{{end}}{{with .Actions}}{{template "actions" .}}{{end}}</div>
+</header>
+{{template "notices" $}}
+<nav class="tabs" aria-label="Sections">
+<a href="#containers" data-tab-link="containers" aria-current="page">Containers</a>
+{{if .Info.Name}}<a href="#configuration" data-tab-link="configuration">Configuration</a>{{end}}
+{{if .ExecHref}}<a href="#command" data-tab-link="command">Run a command</a>{{end}}
+{{if .CopyHref}}<a href="#files" data-tab-link="files">Copy files</a>{{end}}
+</nav>
+<div data-tab="containers">
+<section>
+<h2>Containers</h2>
+{{if .Containers}}
+<div class="tw"><table>
+<thead><tr><th>Node</th><th>State</th><th class="num">CPU</th><th class="num">Memory / limit</th><th class="num">Network RX / TX</th><th class="num">Block read / write</th><th>Container</th></tr></thead>
+<tbody>
+{{range .Containers}}<tr>
+<td class="name">{{if .Node}}<a href="{{.NodeHref}}">{{.Node}}</a>{{else}}<span class="muted">none</span>{{end}}</td>
+<td>{{template "containerstate" .}}</td>
+{{with .Usage}}{{if .Error}}<td colspan="4" class="t-warn">{{.Error}}</td>{{else}}<td class="num">{{.CPUText}}</td><td class="num">{{.MemoryText}} / {{.LimitText}}</td><td class="num">{{.NetworkText}}</td><td class="num">{{.IOText}}</td>{{end}}{{else}}<td colspan="4" class="num muted">{{if $.Loading}}Loading…{{else}}No usage reported{{end}}</td>{{end}}
+<td class="mono muted">{{.ID}}</td>
+</tr>
+{{end}}
+</tbody>
+</table></div>
+<p class="hint muted foot">CPU is relative to one core. Network and block I/O are cumulative since the container started.</p>
+{{else}}<p class="empty">No containers.</p>{{end}}
+</section>
+{{if .DiagnosticsLoading}}<section><h2>Container diagnostics</h2><p class="empty" role="status">Loading…</p></section>{{end}}
+{{if or .Diagnostics .DiagnosticsErr}}
+<section>
+<h2>Container diagnostics</h2>
+{{with .DiagnosticsErr}}<div class="notice warn inset">Diagnostics unavailable: {{.}}</div>{{end}}
+{{with .Diagnostics}}
+{{range $node, $err := .Errors}}<div class="notice warn inset">{{$node}}: {{$err}}</div>{{end}}
+{{range .Empty}}<p class="empty">{{.}}: No matching containers.</p>{{end}}
+{{range $container := .Containers}}
+<div class="diagnostic-container">
+<h3>{{.Node}} · {{if .Name}}{{.Name}}{{else}}{{.Service}}{{end}} <span class="mono muted">{{.ID}}</span></h3>
+{{if .InspectError}}<div class="notice warn inset">{{.InspectError}}</div>{{else}}
+<dl class="kv">
+{{range .Fields}}<dt>{{.Label}}</dt><dd{{if .Problem}} class="t-bad"{{end}}>{{.Value}}</dd>{{end}}
+</dl>
+{{with .Health}}
+{{if .Checks}}
+<details class="diagnostic-probes" data-key="diagnostic-{{$container.Node}}-{{$container.ID}}"{{if or (eq .Status "unhealthy") .FailingStreak}} open{{end}}>
+<summary>Healthcheck history ({{len .Checks}})</summary>
+{{range .Checks}}
+<div class="diagnostic-probe">
+<p class="meta">{{.When}}<span class="sep">·</span><span class="{{if .ExitCode}}t-bad{{else}}t-ok{{end}}">Exit code {{.ExitCode}}</span>{{with .Duration}}<span class="sep">·</span>{{.}}{{end}}</p>
+{{if .Text}}<pre class="terminal diagnostic-output">{{.Text}}</pre>{{else}}<p class="hint muted">No output.</p>{{end}}
+</div>
+{{end}}
+</details>
+{{else}}<p class="hint muted">No healthcheck results yet.</p>{{end}}
+{{end}}
+{{end}}
+</div>
+{{end}}
+{{end}}
+</section>
+{{end}}
+</div>
+<div data-tab="configuration" hidden>
+{{if .Info.Name}}{{$d := .}}{{with .Info}}
+<section>
+<h2>Configuration</h2>
+<dl class="kv">
+<dt>Image</dt><dd class="mono">{{.Image}}</dd>
+{{with .Restart}}<dt>Restart</dt><dd>{{.}}</dd>{{end}}
+{{with $d.DependsOn}}<dt>Depends on</dt><dd>{{range $i, $x := .}}{{if $i}}, {{end}}<a href="{{$x.Href}}">{{$x.Label}}</a>{{end}}</dd>{{end}}
+{{with .Networks}}<dt>Networks</dt><dd>{{range $i, $x := .}}{{if $i}}, {{end}}{{$x}}{{end}}</dd>{{end}}
+{{with .Secrets}}<dt>Secrets</dt><dd>{{range $i, $x := .}}{{if $i}}, {{end}}{{$x}}{{end}}</dd>{{end}}
+{{with .Hosts}}<dt>Hosts</dt><dd>{{range $i, $x := .}}{{if $i}}, {{end}}<a href="https://{{$x}}" rel="noopener">{{$x}}</a>{{end}}</dd>{{end}}
+{{with .Mounts}}<dt>Mounts</dt><dd class="mono">{{range .}}<div>{{.}}</div>{{end}}</dd>{{end}}
+</dl>
+</section>
+{{end}}{{end}}
+</div>
+<div data-tab="command" hidden>
+{{with .ExecHref}}{{$d := $.Service}}
+<section>
+<h2>Run a command</h2>
+<form method="post" action="{{.}}" class="forms file-form" data-keep="exec">
+<label>Command<input name="command" class="mono wide" placeholder="ls -la /data" required autocomplete="off" spellcheck="false"></label>
+<label>User<input name="user" class="mono short" placeholder="default" autocomplete="off"></label>
+<label>Directory<input name="workdir" class="mono short" placeholder="default" autocomplete="off"></label>
+{{template "copynode" $d}}
+<button type="submit" class="btn">Run</button>
+</form>
+<p class="hint muted">Runs in the service's running container without a terminal; the output shows when it finishes. Quote arguments as in a shell; no shell runs unless the command starts one.</p>
+</section>
+{{end}}
+</div>
+<div data-tab="files" hidden>
+{{with .CopyHref}}{{$d := $.Service}}
+<section>
+<h2>Copy files</h2>
+<div class="forms" data-keep="files">
+<form method="get" action="{{.}}" class="file-form">
+<label>Download from the container<input name="path" class="mono wide" placeholder="/path/in/container" required autocomplete="off"></label>
+{{template "copynode" $d}}
+<button type="submit" class="btn">Download</button>
+</form>
+<form method="post" action="{{.}}" enctype="multipart/form-data" class="file-form">
+<label>Upload to the container<input name="path" class="mono wide" placeholder="/path/in/container" required autocomplete="off"></label>
+<label>Owner<input name="owner" class="mono short" placeholder="container user" pattern="[0-9]+(:[0-9]+)?" autocomplete="off"></label>
+<label>Mode<input name="mode" class="mono tiny" placeholder="0644" pattern="[0-7]{1,4}" autocomplete="off"></label>
+{{template "copynode" $d}}
+<input type="file" name="file" required>
+<button type="submit" class="btn">Upload</button>
+</form>
+</div>
+<p class="hint muted">A directory downloads as a tar. An upload to an existing directory goes inside it; otherwise it is written to the path. An upload belongs to the container's user unless an owner (UID or UID:GID) is given.</p>
+</section>
+{{end}}
+</div>
+{{end}}{{end}}
+
+{{define "node"}}
+{{with .Node}}
+<header class="head">
+<div>
+<h1>{{.Name}}</h1>
+<p class="meta">{{if .Discovered}}{{template "state" dict "Tone" .Tone "Label" (or .Member "Online")}}{{else}}{{template "state" dict "Tone" "bad" "Label" "Offline"}}{{end}}{{with .Role}}<span class="sep">·</span>{{.}}{{end}}</p>
+</div>
+{{with .Actions}}{{template "actions" .}}{{end}}
+</header>
+{{template "notices" $}}
+{{if not .Discovered}}{{with .Member}}<div class="notice bad">{{.}}</div>{{end}}{{end}}
+{{end}}
+{{with .Problems}}<section class="attention"><h2>Needs attention</h2>
+{{template "problems" .}}
+</section>{{end}}
+<nav class="tabs" aria-label="Sections">
+<a href="#stacks" data-tab-link="stacks" aria-current="page">Stacks <span class="count">{{len .Stacks}}</span></a>
+<a href="#resources" data-tab-link="resources">Resources</a>
+{{if .Node.Discovered}}<a href="#daemon" data-tab-link="daemon">Daemon</a>
+<a href="{{.Node.Href}}/keys">Keys</a>{{end}}
+</nav>
+<div data-tab="stacks">
+<section>
+<div class="panel-head"><h2>Stacks</h2>{{range .Usage}}{{if not .Error}}{{with .Total}}<span class="muted">{{.CPUText}} CPU · {{.MemoryText}} memory</span>{{end}}{{end}}{{end}}{{template "filter" dict "For" "stacks" "Hint" "Filter stacks"}}</div>
+{{if .Stacks}}{{template "stacktable" dict "Rows" .Stacks "Usage" true "Loading" .Loading}}{{else}}<p class="empty">No stacks.</p>{{end}}
+</section>
+</div>
+<div data-tab="resources" hidden>
+{{template "resourceusage" .}}
+</div>
+{{with .Node}}<div data-tab="daemon" hidden>
+{{if .Discovered}}
+<section>
+<h2>Daemon</h2>
+<dl class="kv">
+<dt>Build</dt><dd>{{.Build}}{{if .Outdated}} <span class="t-warn">differs from {{.Than}}</span>{{end}}</dd>
+<dt>Operations</dt><dd>{{.Ops}}{{if .Baseline}} <span class="muted">(baseline)</span>{{end}}</dd>
+{{with .Missing}}<dt>Missing</dt><dd class="t-warn">{{range $i, $m := .}}{{if $i}}, {{end}}{{$m}}{{end}}</dd>{{end}}
+{{with .Dir}}<dt>State dir</dt><dd class="mono t-warn">{{.}}</dd>{{end}}
+</dl>
+</section>
+{{end}}
+</div>{{end}}{{end}}
+
+{{define "keys"}}
+{{with .Keys}}
+<header class="head">
+<div>
+<h1>{{.Node}}</h1>
+<p class="meta">Age keys of {{.Node}}'s credential, those runcage has loaded, and those drover recorded for its secrets.</p>
+</div>
+{{with .Actions}}{{template "actions" .}}{{end}}
+</header>
+{{template "notices" $}}
+<nav class="tabs" aria-label="Sections">
+<a href="{{$.Back}}#stacks">Stacks</a>
+<a href="{{$.Back}}#resources">Resources</a>
+<a href="{{$.Back}}#daemon">Daemon</a>
+<a href="{{$.Back}}/keys" aria-current="page">Keys</a>
+</nav>
+{{if .Reload}}<div class="notice warn">The credential and the loaded keys differ. Reload keys to restart docker.service so runcage loads the credential; drover then re-encrypts secrets within a minute.</div>{{end}}
+{{with .LoadError}}<div class="notice warn">Loaded keys: {{.}}</div>{{end}}
+{{if .Text}}<div class="notice info">The answering daemon lists keys only as text; upgrade it to add, remove and reload keys here.</div>
+<pre class="terminal keys-text">{{.Text}}</pre>
+{{else if .Keys}}
+<section>
+<div class="tw"><table>
+<thead><tr><th>Key</th><th>Credential</th><th>Loaded</th><th>Recorded</th><th></th></tr></thead>
+<tbody>
+{{range .Keys}}<tr>
+<td class="mono" title="{{.Key}}">{{.Short}}</td>
+<td>{{template "yes" .Credential}}</td>
+<td>{{template "yes" .Loaded}}</td>
+<td>{{if .Retired}}<span class="t-warn">Retired</span>{{else}}{{template "yes" .Recorded}}{{end}}</td>
+<td class="actions">{{with .Actions}}{{template "menu" dict "A" .}}{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table></div>
+</section>
+{{else}}<section><p class="empty">No keys.</p></section>{{end}}
+{{else}}{{template "crumbs" $}}<header class="head"><div><h1>Keys</h1></div></header>{{template "notices" $}}{{end}}
+{{end}}
+
+{{define "yes"}}{{if .}}{{template "state" dict "Tone" "ok" "Label" "Yes"}}{{else}}{{template "state" dict "Tone" "idle" "Label" "No"}}{{end}}{{end}}
+
+{{define "volumes"}}
+<header class="head"><div><h1>Volumes</h1><p class="meta">Docker volumes on each node.</p></div></header>
+{{template "notices" .}}
+<nav class="tabs" aria-label="Sections">
+<a href="#volumes" data-tab-link="volumes" aria-current="page">Volumes</a>
+<a href="#storage" data-tab-link="storage">Docker storage</a>
+</nav>
+<div data-tab="volumes">
+{{if .Volumes}}<section>
+<div class="panel-head"><h2>Volumes</h2>{{template "filter" dict "For" "volumes" "Hint" "Filter by name, stack, node or state"}}</div>
+<div class="tw"><table data-table="volumes">
+<thead><tr><th>Volume</th><th>Node</th><th>Stack</th><th>State</th><th>Size</th><th>Used by</th><th></th></tr></thead>
+<tbody>
+{{range $g := .Volumes}}{{range .Volumes}}<tr>
+<td class="name mono long">{{if .FilesHref}}<a href="{{.FilesHref}}" title="Browse files">{{.Name}}</a>{{else}}{{.Name}}{{end}}</td>
+<td><a href="{{$g.NodeHref}}">{{$g.Node}}</a></td>
+<td>{{if .StackHref}}<a href="{{.StackHref}}">{{.Stack}}</a>{{with .Key}} <span class="muted">{{.}}</span>{{end}}{{end}}</td>
+<td>{{template "state" dict "Tone" .Tone "Label" .State}}</td>
+<td class="size">{{or .Size "—"}}</td>
+<td class="muted long">{{.Users}}</td>
+<td class="actions">{{with .Actions}}{{template "menu" dict "A" .}}{{end}}</td>
+</tr>
+{{end}}{{end}}
+</tbody>
+</table></div>
+</section>{{else if not .Err}}<section><p class="empty">No volumes.</p></section>{{end}}
+</div>
+<div data-tab="storage" hidden>
+{{with .Disk}}<section><h2>Docker storage</h2>{{range $n := .}}<h3>{{.Node}}</h3>{{if .Error}}<p class="t-warn">{{.Error}}</p>{{else}}<p class="meta">{{if .FilesystemKnown}}{{.Available}} available of {{.Capacity}} · {{end}}Sampled {{.When}}</p>
+<div class="tw"><table><thead><tr><th>Type</th><th>Size</th><th>Reclaimable</th></tr></thead><tbody>{{range .Categories}}<tr><td>{{.Name}}</td><td>{{.Size}}</td><td>{{.ReclaimableSize}}</td></tr>{{end}}</tbody></table></div>
+{{with .LargestVolumes}}<details data-key="largest-volumes-{{$n.Node}}"><summary>Largest volumes</summary><div class="tw"><table><thead><tr><th>Volume</th><th>Size</th></tr></thead><tbody>{{range .}}<tr><td class="mono">{{.Name}}</td><td>{{.Size}}</td></tr>{{end}}</tbody></table></div></details>{{end}}
+{{with .Images}}<details data-key="largest-images-{{$n.Node}}"><summary>Largest images (shared layers included)</summary><div class="tw"><table><thead><tr><th>Image</th><th>Size</th></tr></thead><tbody>{{range .}}<tr><td class="mono">{{.Name}}</td><td>{{.Size}}</td></tr>{{end}}</tbody></table></div></details>{{end}}{{end}}{{end}}</section>{{else}}{{if .Loading}}<section><h2>Docker storage</h2><p class="empty" role="status">Loading…</p></section>{{end}}{{end}}
+</div>{{end}}
+
+{{define "files"}}
+{{template "crumbs" .}}
+{{with .Files}}
+<header class="head"><div><h1 class="file-path mono">{{range $i, $p := .Parts}}{{if $i}}<span class="muted">/</span>{{end}}<a href="{{.Href}}">{{.Label}}</a>{{end}}</h1><p class="meta"><span>Files in volume {{.Volume}} on <a href="{{.NodeHref}}">{{.Node}}</a>.</span></p></div>
+<div class="row-actions">{{with .DownloadHref}}<a class="btn" href="{{.}}" download>Download{{if $.Files.Dir}} as tar{{end}}</a>{{end}}{{with .Actions}}{{template "actions" .}}{{end}}</div></header>
+{{template "notices" $}}
+{{if .Dir}}
+{{if .CanUpload}}<details class="fold" data-key="upload"><summary>Upload a file</summary>
+<form method="post" action="{{.UploadHref}}" enctype="multipart/form-data" class="forms file-form" data-locked>
+<input type="hidden" name="path" value="{{.Path}}">
+<label>Owner<input name="owner" class="mono short" placeholder="UID[:GID]" pattern="[0-9]+(:[0-9]+)?" autocomplete="off"></label>
+<label>Mode<input name="mode" class="mono tiny" placeholder="0644" pattern="[0-7]{1,4}" autocomplete="off"></label>
+<label class="check"><input type="checkbox" name="replace" value="1">Replace an existing file</label>
+{{if $.Side.PeerDown}}<label class="check"><input type="checkbox" name="without_peer" value="1">Run without the unreachable members</label>{{end}}
+<input type="file" name="file" required>
+<button type="submit" class="btn">Upload here</button>
+</form>
+<p class="hint muted">Unless given, the owner and mode are those of the file it replaces, or the directory's owner and 0644.</p>
+</details>{{end}}
+{{if .More}}<div class="notice warn">Only {{len .Files}} entries of this directory are listed.</div>{{end}}
+{{if .Files}}<section>
+<div class="panel-head"><h2>Contents</h2>{{template "filter" dict "For" "files" "Hint" "Filter files"}}</div>
+<div class="tw"><table data-table="files">
+<thead><tr><th>Name</th><th>Size</th><th>Mode</th><th>Owner</th><th>Modified</th><th></th><th></th></tr></thead>
+<tbody>
+{{range .Files}}<tr>
+<td class="name mono long"><a href="{{.Href}}">{{.Name}}{{if eq .Type "dir"}}/{{end}}</a>{{with .Target}} <span class="muted">→ {{.}}</span>{{end}}</td>
+<td class="size">{{.Size}}</td>
+<td class="mono">{{.Mode}}</td>
+<td class="mono">{{.Owner}}</td>
+<td class="size">{{.Time}}</td>
+<td class="size">{{with .DownloadHref}}<a href="{{.}}" download>Download</a>{{end}}</td>
+<td class="actions">{{with .Actions}}{{template "menu" dict "A" .}}{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table></div>
+</section>{{else}}<section><p class="empty">Empty directory.</p></section>{{end}}
+{{else}}
+{{with .Entry}}<section><dl class="kv">
+<dt>Type</dt><dd>{{.Type}}</dd>
+{{with .Target}}<dt>Links to</dt><dd class="mono">{{.}}</dd>{{end}}
+<dt>Size</dt><dd>{{.Size}}</dd>
+<dt>Mode</dt><dd class="mono">{{.Mode}}</dd>
+<dt>Owner</dt><dd class="mono">{{.Owner}}</dd>
+<dt>Modified</dt><dd>{{.Time}}</dd>
+</dl></section>{{end}}
+{{if eq .Media "image"}}<p><a href="{{.MediaHref}}"><img class="file-media" src="{{.MediaHref}}" alt="{{.Path}}"></a></p>
+{{else if eq .Media "video"}}<p><video class="file-media" src="{{.MediaHref}}" controls preload="metadata"></video></p>
+{{else if eq .Media "audio"}}<p><audio class="file-media" src="{{.MediaHref}}" controls preload="metadata"></audio></p>{{end}}
+{{if .Text}}<section><h2>Contents{{if .Cut}} (first 64 KiB){{end}}</h2><pre class="terminal file-text">{{.Text}}</pre></section>{{else if and (eq .Entry.Type "file") (not .Media)}}<p class="empty">Not shown, as this is not a text file, image, video or audio.</p>{{end}}
+{{end}}
+{{else}}
+<header class="head"><div><h1>{{.Title}}</h1></div></header>
+{{template "notices" .}}
+{{end}}
+{{end}}
+
+{{define "unmanaged"}}
+<header class="head"><div><h1>Unmanaged containers</h1><p class="meta">Containers outside the stacks registered to run on each node.</p></div></header>
+{{template "notices" .}}
+{{with .Unmanaged}}<section>{{if .Containers}}
+<div class="panel-head"><h2>Containers</h2>{{template "filter" dict "For" "unmanaged" "Hint" "Filter containers"}}</div>
+<div class="tw"><table data-table="unmanaged">
+<thead><tr><th>Container</th><th>Node</th><th>Kind</th><th>State</th><th>Status</th><th>Created</th><th>Image</th><th>Published ports</th></tr></thead>
+<tbody>
+{{range .Containers}}<tr>
+<td class="name mono long">{{.Name}}</td>
+<td>{{.Node}}</td>
+<td>{{if eq .Kind "leftover"}}<span class="t-warn">{{.Kind}}</span>{{else}}{{.Kind}}{{end}}<div class="muted">{{if .Stack}}<a href="/stacks/{{.Stack}}">{{.Origin}}</a>{{else}}{{.Origin}}{{end}}</div></td>
+<td>{{template "state" dict "Tone" .Tone "Label" .State}}{{with .Health}} <span class="muted">{{.}}</span>{{end}}</td>
+<td class="muted">{{.Status}}</td>
+<td>{{.CreatedAt}}</td>
+<td class="mono muted long">{{.Image}}</td>
+<td class="mono">{{.Published}}</td>
+</tr>
+{{end}}
+</tbody>
+</table></div>
+{{else}}<p class="empty">No unmanaged containers.</p>{{end}}</section>{{end}}
+{{end}}
+
+{{define "networks"}}
+{{template "crumbs" .}}
+<header class="head"><div><h1>{{or .OfStack "Networks"}}</h1><p class="meta">{{if .OfStack}}The networks the stack uses, and whether nodes reach its containers.{{else}}Docker networks and published ports on each node, and connectivity between nodes.{{end}}</p></div></header>
+{{template "notices" .}}
+{{with .StackNav}}{{template "stacktabs" .}}{{end}}
+{{with .Networks}}
+{{range .Problems}}<div class="notice bad"><strong>{{.Node}}.</strong> {{.Text}}</div>{{end}}
+{{if or .Ports .Mesh .Reach}}<nav class="tabs{{if $.OfStack}} sub{{end}}" aria-label="{{if $.OfStack}}Network sections{{else}}Sections{{end}}">
+<a href="#networks" data-tab-link="networks" aria-current="page">Networks <span class="count">{{len .Networks}}</span></a>
+{{with .Ports}}<a href="#ports" data-tab-link="ports">Published ports <span class="count">{{len .}}</span></a>{{end}}
+{{if or .Mesh .Reach}}<a href="#connectivity" data-tab-link="connectivity">Connectivity{{if and .Unreached (not $.Loading)}} <span class="count t-bad">{{len .Unreached}} failing</span>{{end}}</a>{{end}}
+</nav>{{end}}
+{{if or .Mesh .Reach}}<div data-tab="connectivity" hidden>
+{{with .Mesh}}<section><h2>WireGuard mesh</h2>
+<div class="tw"><table><thead><tr><th>Node</th><th>Peer</th><th>Ping</th><th>Endpoint</th><th>Last handshake</th><th>Received</th><th>Sent</th></tr></thead><tbody>
+{{range .}}<tr><td class="name">{{.Node}}</td><td>{{.Peer}}</td><td>{{template "ping" .Check}}</td><td class="mono muted">{{.Endpoint}}</td><td>{{.LastHandshake}}</td><td class="size">{{.Received}}</td><td class="size">{{.Sent}}</td></tr>
+{{end}}</tbody></table></div></section>{{end}}
+{{if .Reach}}<section><h2>Containers on drover networks</h2>
+{{if $.Loading}}<p class="empty" role="status">Loading…</p>{{else}}
+<p class="meta">{{.Reached}} of {{len .Reach}} checks got a reply.</p>
+{{with .Unreached}}{{template "reach" .}}{{end}}
+<details data-key="reach"><summary>All checks</summary>{{template "reach" .Reach}}</details>
+{{end}}</section>{{end}}
+</div>{{end}}
+<div data-tab="networks">
+<section><div class="panel-head"><h2>Docker networks</h2>{{template "filter" dict "For" "networks" "Hint" "Filter by name, node, stack or state"}}</div>
+{{if .Networks}}<div class="tw"><table data-table="networks"><thead><tr><th>Network</th><th>Node</th><th>State</th><th>Driver</th><th>Subnet</th><th>Stacks</th><th>Containers</th><th></th></tr></thead><tbody>
+{{range .Networks}}<tr>
+<td class="name mono long">{{.Name}}</td><td>{{.Node}}</td>
+<td>{{template "state" dict "Tone" .Tone "Label" .State}}</td>
+<td>{{.Driver}}{{if .Internal}} (internal){{end}}</td>
+<td class="mono muted">{{.Subnet}}</td>
+<td>{{range $i, $s := .Stacks}}{{if $i}}, {{end}}<a href="/stacks/{{$s}}">{{$s}}</a>{{end}}</td>
+<td data-sort="{{len .Containers}}">{{if .Containers}}<div class="menu" data-subject="Containers on {{.Name}} ({{.Node}})"><button type="button" class="btn small" data-menu aria-haspopup="dialog">Show {{len .Containers}}</button>
+<div class="items" hidden><table><thead><tr><th>Container</th><th>Address</th><th>State</th></tr></thead><tbody>{{range .Containers}}<tr><td class="long">{{.Label}}</td><td class="mono">{{or .Addresses "—"}}</td><td>{{.State}}</td></tr>{{end}}</tbody></table></div></div>{{else}}<span class="muted">0</span>{{end}}</td>
+<td class="actions">{{with .Menu}}{{template "menu" dict "A" .}}{{end}}</td>
+</tr>
+{{end}}</tbody></table></div>{{else}}<p class="empty">No networks.</p>{{end}}</section>
+</div>
+{{with .Ports}}<div data-tab="ports" hidden><section><div class="panel-head"><h2>Published ports</h2>{{template "filter" dict "For" "ports" "Hint" "Filter by address, node or container"}}</div>
+<div class="tw"><table data-table="ports"><thead><tr><th>Address</th><th>Node</th><th>Container port</th><th>Container</th><th>Stack</th></tr></thead><tbody>
+{{range .}}<tr><td class="name mono">{{.Published}}</td><td>{{.Node}}</td><td class="mono">{{.Target}}</td><td class="long">{{.Container}}</td><td>{{with .Stack}}<a href="/stacks/{{.}}">{{.}}</a>{{end}} <span class="muted">{{.Service}}</span></td></tr>
+{{end}}</tbody></table></div></section></div>{{end}}
+{{else}}{{if not .Err}}<section><p class="empty" role="status">Loading…</p></section>{{end}}{{end}}
+{{end}}
+
+{{define "ping"}}<span class="t-{{.Tone}}">{{.Text}}</span>{{end}}
+
+{{define "reach"}}<div class="tw"><table><thead><tr><th>From</th><th>To</th><th>Network</th><th>Container</th><th>Address</th><th>Ping</th></tr></thead><tbody>
+{{range .}}<tr><td>{{.From}}</td><td>{{.To}}</td><td>{{.Network}}</td><td class="name long">{{.Container}}</td><td class="mono muted">{{.Addr}}</td><td>{{template "ping" .Check}}</td></tr>
+{{end}}</tbody></table></div>{{end}}
+
+{{define "backups"}}
+{{template "crumbs" .}}
+<header class="head"><div><h1>{{or .OfStack "Backups"}}</h1><p class="meta">{{if .OfStack}}Restic snapshots of the stack's volumes.{{else}}The latest restic snapshot of each volume on each host.{{end}}</p></div></header>
+{{template "notices" .}}
+{{with .StackNav}}{{template "stacktabs" .}}{{end}}
+<section>
+{{if .Loading}}<p class="empty" role="status">Loading…</p>
+{{else if .Backups}}
+<div class="panel-head"><h2>Snapshots</h2>{{template "filter" dict "For" "backups" "Hint" "Filter by volume, stack or host"}}</div>
+<div class="tw"><table data-table="backups">
+<thead><tr><th>Volume</th><th>Stack</th><th>Host</th><th>Time</th><th>Size</th><th>Snapshot</th><th></th></tr></thead>
+<tbody>
+{{range .Backups}}<tr>
+<td class="name mono long">{{if .Volume}}{{.Volume}}{{else}}{{range .Paths}}<div>{{.}}</div>{{end}}{{end}}</td>
+<td>{{if .StackHref}}<a href="{{.StackHref}}">{{.Stack}}</a> <span class="muted">{{.Key}}</span>{{end}}</td>
+<td>{{.Host}}</td>
+<td class="size">{{.When}}{{with .Older}}<div class="muted">{{.}} older</div>{{end}}</td>
+<td class="size">{{.Size}}</td>
+<td class="mono muted" title="{{.ID}}">{{.Short}}</td>
+<td class="actions">{{with .Actions}}{{template "menu" dict "A" .}}{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table></div>
+{{else if not .Err}}<p class="empty">No snapshots.</p>{{end}}
+</section>
+{{end}}
+
+{{define "job"}}
+<header class="head">
+<div>
+<h1>{{.Label}}{{with .Subject}} <span class="muted">{{.}}</span>{{end}}</h1>
+<p class="meta">{{template "state" dict "Tone" .Tone "Label" .Status}}&nbsp;{{.Detail}}</p>
+</div>
+</header>
+<p class="command mono">$ {{.Command}}</p>
+{{with .File}}<div class="notice {{if $.Once}}warn{{else}}info{{end}}"><a href="{{$.Href}}/file" download>Download {{.}}</a>{{if $.Once}}. Save it now: it can be downloaded only once, and it is the only copy of the backup identity, which decrypts every secret if all node keys are lost.{{end}}</div>{{end}}
+<pre id="out" class="terminal">{{.Lines}}</pre>
+{{end}}
+
+{{define "peeropt"}}{{if .}}<label class="check"><input type="checkbox" name="without_peer" value="1"> Run without unreachable members</label>{{end}}{{end}}
+
+{{define "cluster"}}
+<header class="head"><div><h1>Cluster</h1><p class="meta">Status, credentials, the backup key and secrets documents shared by every node.</p></div>
+{{with .Overview}}{{with .Actions}}{{template "actions" .}}{{end}}{{end}}</header>
+{{template "notices" .}}
+{{with .Overview}}<section>
+<h2>Status</h2>
+<dl class="kv">
+{{with .Checkout}}<dt>Checkout</dt><dd>{{.}}</dd>{{end}}
+{{with .Builds}}<dt>Build</dt><dd>{{.}}</dd>{{end}}
+{{with .Format}}<dt>State format</dt><dd>{{.}}</dd>{{end}}
+</dl>
+</section>{{end}}
+{{with .Cluster}}
+<section id="credentials">
+<h2>Credentials</h2>
+<form method="post" action="/cluster/creds" data-page class="forms cred-form" data-keep="creds" data-locked data-confirm="Store these credentials? The credentials file is re-encrypted to every member, committed and pushed." data-label="Store">
+{{range .Creds}}<label><span class="mono">{{.Name}}</span><input name="{{.Name}}" class="mono"{{if .Hidden}} type="password" autocomplete="new-password"{{else}} autocomplete="off"{{end}} placeholder="unchanged"></label>
+{{end}}
+<div class="form-end">{{template "peeropt" $.Side.PeerDown}}<button type="submit" class="btn">Store credentials</button></div>
+</form>
+<p class="hint muted">Blank fields keep their current values. The values are encrypted by this dashboard's host, as <span class="mono">drover cluster creds</span> does on a node, so it must be able to read the current credentials.</p>
+</section>
+<section id="backup-key">
+<h2>Backup key</h2>
+<form method="post" action="/cluster/backup-key" data-page class="forms file-form" data-keep="backup" data-locked data-confirm="Generate a new backup key? The current one is retired and every secrets file is re-encrypted to the new one." data-label="Generate">
+{{template "peeropt" $.Side.PeerDown}}
+<button type="submit" class="btn">Generate backup key</button>
+</form>
+<p class="hint muted">The new identity is offered for download once on the job's page; keep it offline. Secrets stay readable with it if every node key is lost.</p>
+</section>
+<section id="encrypt">
+<h2>Encrypt a secrets document</h2>
+<form method="post" action="/cluster/encrypt" data-page enctype="multipart/form-data" class="forms file-form" data-keep="encrypt-doc" data-locked>
+<fieldset class="node-picks"><legend>Nodes</legend>{{range .Nodes}}<label class="check"><input type="checkbox" name="nodes" value="{{.}}"> {{.}}</label>{{end}}</fieldset>
+<input type="file" name="file" required>
+{{template "peeropt" $.Side.PeerDown}}
+<button type="submit" class="btn">Encrypt</button>
+</form>
+<p class="hint muted">Encrypts a plaintext YAML document to the chosen nodes' keys and the backup key, as <span class="mono">drover cluster encrypt</span> does; the encrypted file is offered for download on the job's page. The plaintext is not kept.</p>
+</section>
+{{end}}
+{{end}}
+
+{{define "jobactions"}}{{with .}}<div class="row-actions">{{range .Buttons}}{{template "actionform" dict "A" .}}{{end}}{{if .More}}{{template "menu" dict "A" . "OnlyMore" true}}{{end}}</div>{{end}}{{end}}
+
+{{define "actions"}}
+<div class="head-actions">
+{{range $i, $a := .Buttons}}{{template "actionform" dict "A" $a "Primary" (eq $i 0)}}{{end}}
+{{if .More}}{{template "menu" dict "A" . "Label" (or (and .Buttons "More") (and (eq .Key "cluster") "Cluster actions") "Actions") "OnlyMore" true}}{{end}}
+</div>
+{{end}}
+
+{{define "actionform"}}{{$primary := .Primary}}{{with .A}}
+<form method="post" action="/run"{{with .Confirm}} data-confirm="{{.}}"{{end}}{{with .Input}} data-input="{{.}}"{{end}}{{with .Options}} data-options="{{.}}"{{end}} data-label="{{.Display}}"{{with .Hint}} title="{{.}}"{{end}}{{if .Danger}} data-danger{{end}}>
+<input type="hidden" name="args" value="{{.Args}}">
+<input type="hidden" name="label" value="{{.Label}}">
+<input type="hidden" name="subject" value="{{.Subject}}">
+<input type="hidden" name="value" value="">
+{{if and .Options (not .Confirm) (not .Input)}}<span class="split"><button type="submit" class="btn{{if $primary}} primary{{end}}">{{.Display}}</button><button type="button" class="btn{{if $primary}} primary{{end}}" data-ask title="{{.Display}} with options" aria-label="{{.Display}} with options">▾</button></span>
+{{else}}<button type="submit" class="btn{{if $primary}} primary{{end}}">{{.Display}}{{if .Input}}…{{end}}</button>{{end}}
+</form>
+{{end}}{{end}}
+
+{{define "menu"}}
+<div class="menu" data-key="{{.A.Key}}{{if .OnlyMore}}:more{{end}}" data-subject="{{.A.Subject}}">
+{{if .Label}}<button type="button" class="btn{{if .Small}} small{{end}}" data-menu aria-haspopup="dialog">{{.Label}}…</button>{{else}}<button type="button" class="icon" data-menu aria-haspopup="dialog" title="Actions for {{.A.Subject}}" aria-label="Actions for {{.A.Subject}}">⋯</button>{{end}}
+<div class="items" hidden>
+{{range .A.Pages}}<div class="item"><a href="{{.Href}}" title="{{.Title}}">{{.Display}}</a></div>{{end}}
+{{if not .OnlyMore}}{{range .A.Buttons}}{{template "menuitem" .}}{{end}}{{end}}
+{{range .A.Safe}}{{template "menuitem" .}}{{end}}
+{{range .A.Links}}<div class="item"><a href="{{.Href}}" title="{{.Title}}" download>{{.Display}}</a></div>{{end}}
+{{with .A.PerNode}}<div class="menu-head">On one node</div><div class="per-node by-{{$.A.NodeCount}}">{{range .}}{{template "menuitem" .}}{{end}}</div>{{end}}
+{{if or .A.Risky .A.Import}}<div class="menu-head">Stops something or replaces data</div>{{end}}
+{{range .A.Risky}}{{template "menuitem" .}}{{end}}
+{{with .A.Import}}<div class="item"><button type="button" class="danger" data-import="{{.Href}}" data-node="{{.Node}}" data-volume="{{.Volume}}" data-stack="{{.Stack}}">Import…</button></div>{{end}}
+</div>
+</div>
+{{end}}
+
+{{define "copynode"}}{{if .Nodes}}<label>Node<select name="node">{{range .Nodes}}<option>{{.}}</option>{{end}}</select></label>{{else if .Node}}<input type="hidden" name="node" value="{{.Node}}">{{end}}{{end}}
+
+{{define "menuitem"}}
+<div class="item">
+<form method="post" action="/run"{{with .Confirm}} data-confirm="{{.}}"{{end}}{{with .Input}} data-input="{{.}}"{{end}}{{with .Options}} data-options="{{.}}"{{end}} data-label="{{.Display}}"{{with .Hint}} title="{{.}}"{{end}}{{if .Danger}} data-danger{{end}}>
+<input type="hidden" name="args" value="{{.Args}}">
+<input type="hidden" name="label" value="{{.Label}}">
+<input type="hidden" name="subject" value="{{.Subject}}">
+<input type="hidden" name="value" value="">
+<button type="submit"{{if .Danger}} class="danger"{{end}}>{{.Display}}{{if .Input}}…{{end}}{{if not .OneNode}}{{with .Hint}}<small>{{.}}</small>{{end}}{{end}}</button>
+{{if and .Options (not .Confirm) (not .Input)}}<button type="button" class="preview" data-ask title="{{.Display}} with options">options</button>{{end}}
+</form>
+{{with .Preview}}
+<form method="post" action="/run">
+<input type="hidden" name="args" value="{{.}}">
+<input type="hidden" name="label" value="preview {{$.Label}}">
+<input type="hidden" name="subject" value="{{$.Subject}}">
+<button type="submit" class="preview" title="Run the checks without changing anything">preview</button>
+</form>
+{{end}}
+</div>
+{{end}}
+
+{{define "logs"}}
+<nav class="crumbs"><a href="/stacks">Stacks</a><span>/</span><a href="/stacks/{{.Stack}}">{{.Stack}}</a><span>/</span></nav>
+<header class="head"><div><h1>Logs</h1></div><p class="meta" id="logs-status" role="status"></p></header>
+<form id="logs-form" action="{{.Stream}}" method="get" class="forms file-form">
+<label>Service or job<select name="service"><option value="">All</option>{{range .Services}}<option value="{{.}}"{{if eq . $.Service}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label>Node<select name="node"><option value="">All</option>{{range .Nodes}}<option value="{{.}}"{{if eq . $.Node}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label>Lines per container<input name="tail" pattern="[0-9]+|all" title="Number of lines or all" value="100" required class="short"></label>
+<label>Since<input name="since" placeholder="1h" class="short"></label>
+<label class="check"><input type="checkbox" name="timestamps" checked> Timestamps</label>
+<label class="check"><input type="checkbox" name="follow"> Follow</label>
+<button class="btn primary" type="submit">Show logs</button>
+<button class="btn" type="button" id="logs-stop" disabled>Stop</button>
+<button class="btn" type="submit" name="download" value="1">Download</button>
+</form>
+<pre class="terminal logs-output" id="logs-output"></pre>
+{{end}}
+
+{{define "terminal"}}
+<nav class="crumbs"><a href="/stacks">Stacks</a><span>/</span><a href="/stacks/{{.Stack}}">{{.Stack}}</a><span>/</span><a href="{{.Back}}">{{.Service}}</a><span>/</span></nav>
+<header class="head"><div><h1>Terminal</h1></div></header>
+<form id="terminal-form" action="{{.Session}}" class="forms file-form">
+{{if .Nodes}}<label>Node<select name="node" required><option value="">Choose node</option>{{range .Nodes}}<option value="{{.}}"{{if eq . $.Node}} selected{{end}}>{{.}}</option>{{end}}</select></label>{{end}}
+<label>Command<input class="mono wide" name="command" value="/bin/sh" required autocomplete="off" spellcheck="false"></label>
+<label>User<input name="user" class="short" placeholder="default" autocomplete="off"></label>
+<label>Working directory<input name="workdir" class="short" placeholder="default" autocomplete="off"></label>
+<button type="submit" class="btn primary" id="terminal-connect">Connect</button>
+<button type="button" class="btn" id="terminal-disconnect" disabled>Disconnect</button>
+</form>
+<p class="meta" role="status" id="terminal-status">Disconnected</p>
+<div class="interactive-terminal" id="terminal-screen" aria-label="Container terminal"></div>
+{{end}}
+
+{{define "resourceusage"}}{{with .Usage}}
+<section><h2>Resource usage</h2><p class="meta">CPU relative to one core. Network and block I/O are cumulative since container start.</p>
+{{range .}}<h3>{{.Node}}</h3>{{if .Error}}<p class="t-warn">{{.Error}}</p>{{else}}
+{{if not $.UsageService}}{{with .Total}}<p class="meta">{{.Containers}} running · {{if .Unavailable}}{{.Unavailable}} unavailable · {{end}}{{.CPUText}} CPU · {{.MemoryText}} memory</p>{{end}}{{end}}
+{{if eq $.View "node"}}<div class="tw"><table data-table="usage-stacks-{{.Node}}"><thead><tr><th>Stack</th><th>CPU</th><th>Memory</th><th>Network RX / TX</th><th>Block read / write</th></tr></thead><tbody>{{range .Totals}}<tr><td>{{.Name}}{{if .Unavailable}} ({{.Unavailable}} unavailable){{end}}</td><td data-sort="{{.CPU}}">{{.CPUText}}</td><td data-sort="{{.Memory}}">{{.MemoryText}}</td><td data-sort="{{.Network}}">{{.NetworkText}}</td><td data-sort="{{.IO}}">{{.IOText}}</td></tr>{{end}}</tbody></table></div>{{end}}
+{{if .Containers}}<details {{if ne $.View "node"}}open{{end}} data-key="resources-{{.Node}}"><summary>Containers</summary><div class="tw"><table data-table="usage-containers-{{.Node}}"><thead><tr><th>Container</th><th>CPU</th><th>Memory / limit</th><th>Network RX / TX</th><th>Block read / write</th></tr></thead><tbody>{{range .Containers}}{{if or (not $.UsageService) (eq .Service $.UsageService)}}<tr><td>{{.Name}}</td>{{if .Error}}<td colspan="4" class="t-warn" data-sort="-1">{{.Error}}</td>{{else}}<td data-sort="{{.CPU}}">{{.CPUText}}</td><td data-sort="{{.Memory}}">{{.MemoryText}} / {{.LimitText}}</td><td data-sort="{{.Network}}">{{.NetworkText}}</td><td data-sort="{{.IO}}">{{.IOText}}</td>{{end}}</tr>{{end}}{{end}}</tbody></table></div></details>{{else}}<p class="muted">No running containers.</p>{{end}}
+{{end}}{{end}}</section>{{else}}{{if .Loading}}<section><h2>Resource usage</h2><p class="empty" role="status">Loading…</p></section>{{end}}{{end}}{{end}}
+
+{{define "icon"}}<svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true">{{if eq . "overview"}}<path d="M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z"/>{{else if eq . "stacks"}}<path d="M8 2 14 5 8 8 2 5zM2 8l6 3 6-3M2 11l6 3 6-3"/>{{else if eq . "volumes"}}<ellipse cx="8" cy="3.5" rx="5.5" ry="2"/><path d="M2.5 3.5v9c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-9M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2"/>{{else if eq . "backups"}}<path d="M2.5 8a5.5 5.5 0 1 0 1.8-4M2.5 1.5v3h3M8 5v3l2 1.5"/>{{else if eq . "networks"}}<circle cx="8" cy="3" r="1.7"/><circle cx="3" cy="12.5" r="1.7"/><circle cx="13" cy="12.5" r="1.7"/><path d="M7.2 4.6 3.8 11M8.8 4.6l3.4 6.4M4.8 12.5h6.4"/>{{else if eq . "unmanaged"}}<path d="M8 1.5 14 5v6l-6 3.5L2 11V5zM2 5l6 3.5L14 5M8 8.5v6"/>{{else}}<path d="M2 2.5h12v4.5H2zM2 9h12v4.5H2zM4.5 4.8h.01M4.5 11.3h.01"/>{{end}}</svg>{{end}}
+
+{{define "filter"}}<input type="search" class="filter" data-filter="{{.For}}" data-keep="filter-{{.For}}" placeholder="{{.Hint}}" aria-label="{{.Hint}}" autocomplete="off" spellcheck="false">{{end}}
+
+{{define "problems"}}<div class="tw"><table>
+<tbody>
+{{range .}}<tr data-href="{{.Href}}"><td class="name">{{template "state" dict "Tone" .Tone "Label" ""}}<a href="{{.Href}}">{{.Name}}</a></td><td class="t-{{.Tone}}">{{.Text}}</td><td class="muted">{{range .Notes}}<div>{{.}}</div>{{end}}</td></tr>
+{{end}}
+</tbody>
+</table></div>{{end}}
+
+{{define "stacktable"}}
+<div class="tw"><table data-table="stacks">
+<thead><tr><th>Stack</th><th>State</th><th>Runs on</th><th>Config</th>{{if .Usage}}<th class="num">CPU</th><th class="num">Memory</th>{{end}}<th></th></tr></thead>
+<tbody>
+{{range .Rows}}<tr data-href="{{.Href}}">
+<td class="name"><a href="{{.Href}}">{{.Name}}</a></td>
+<td>{{template "state" dict "Tone" .StateTone "Label" .State}}</td>
+<td>{{if .States}}{{range .States}}<a class="chip" href="{{.Href}}" title="{{.Label}}"><span class="dot {{.Tone}}"></span>{{.Node}}</a>{{end}}{{else}}{{range .Nodes}}<a class="chip" href="{{.Href}}"{{with .Title}} title="{{.}}"{{end}}>{{if eq .Tone "bad"}}<span class="dot bad"></span>{{end}}{{.Label}}</a>{{end}}{{end}}</td>
+<td>{{if .Unregistered}}<span class="t-warn">Unregistered</span>{{else}}<span class="{{if or (eq .GitTone "warn") (eq .GitTone "bad")}}t-{{.GitTone}}{{else}}muted{{end}}">{{.Git}}</span>{{end}}</td>
+{{if $.Usage}}<td class="num">{{with .Usage}}{{.CPUText}}{{else}}{{if $.Loading}}…{{else}}—{{end}}{{end}}</td><td class="num">{{with .Usage}}{{.MemoryText}}{{else}}{{if $.Loading}}…{{else}}—{{end}}{{end}}</td>{{end}}
+<td class="actions">{{with .Actions}}{{template "menu" dict "A" .}}{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table></div>
+{{end}}
+
+{{define "usagecells"}}{{with .C.Usage}}{{if .Error}}<td class="num t-warn" colspan="2">{{.Error}}</td>{{else}}<td class="num">{{.CPUText}}</td><td class="num">{{.MemoryText}}</td>{{end}}{{else}}<td class="num muted">{{if .Loading}}…{{else}}—{{end}}</td><td class="num muted">{{if .Loading}}…{{else}}—{{end}}</td>{{end}}{{end}}
+
+{{define "containerstate"}}{{template "state" dict "Tone" .Tone "Label" .State}}{{if and .Health (ne .HealthTone "ok")}} <span class="t-{{.HealthTone}}">{{.Health}}</span>{{end}}<div class="sub">{{.Status}}</div>{{end}}

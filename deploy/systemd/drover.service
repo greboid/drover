@@ -1,0 +1,19 @@
+[Unit]
+Description=drover
+After=network-online.target docker.service tailscaled.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=notify
+EnvironmentFile=-/var/drover/drover.env
+ExecStart=/usr/bin/drover daemon
+Restart=always
+RestartSec=5
+# Only drover gets SIGTERM, so it can finish its current operation.
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=15min
+
+[Install]
+WantedBy=multi-user.target

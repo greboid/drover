@@ -1,0 +1,14 @@
+[Unit]
+Description=drover Docker network plugin
+# Docker restores containers on drover networks before it reports ready.
+Before=docker.service
+
+[Service]
+Type=notify
+EnvironmentFile=-/var/drover/drover.env
+ExecStart=/usr/bin/drover plugin
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=docker.service
