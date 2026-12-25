@@ -200,9 +200,12 @@ func inspectImageID(host, service, image string) (string, error) {
 	return id, err
 }
 
-// sourceDigestRef returns the repository digest reference the source pulled
-// the image from, or "" when it has none for that repository.
+// sourceDigestRef prefers the digest pinned in Compose, then a repository
+// digest from the source, or returns "" if neither is available.
 func sourceDigestRef(host, image string) (string, error) {
+	if strings.Contains(image, "@") {
+		return image, nil
+	}
 	digests, err := call[[]string](host, "image.digests", imageParams{image})
 	if err != nil {
 		return "", err
@@ -226,9 +229,8 @@ func imageRepo(image string) string {
 	return strings.TrimPrefix(image, "library/")
 }
 
-// Only a missing image warrants a registry pull. With a source digest, a
-// missing or different destination image is replaced by that exact image
-// and tagged as the service image.
+// Pull a missing image, or replace one that differs if we have a digest.
+// Only tag the pulled image if the service uses an unpinned reference.
 func prepareDestinationImage(host, service string, svc Service, want, digestRef string, dryRun bool) error {
 	mismatch := func(have string) error {
 		return fmt.Errorf("service %s, image %s: source has %s, %s has %s", service, svc.Image, want, host, have)

@@ -497,6 +497,64 @@ func TestDestinationPull(t *testing.T) {
 	}
 }
 
+func TestDestinationPullPinned(t *testing.T) {
+	const repo = "registry.example/app"
+	const digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	for _, tc := range []struct {
+		name, image, pulledID string
+	}{
+		{"digest", repo + "@" + digest, "original"},
+		{"tag-and-digest", repo + ":v1@" + digest, "original"},
+		{"wrong-image-id", repo + ":v1@" + digest, "different"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("DROVER_LOCAL_NODE", "source")
+			pulled := false
+			fakeDocker(t, func(w http.ResponseWriter, r *http.Request, path string) {
+				switch path {
+				case "/images/" + tc.image + "/json":
+					switch {
+					case localNode("source"):
+						replyJSON(w, map[string]any{
+							"Id":          "original",
+							"RepoDigests": []string{repo + "@sha256:" + strings.Repeat("a", 64), repo + "@" + digest},
+						})
+					case pulled:
+						replyJSON(w, map[string]string{"Id": tc.pulledID})
+					default:
+						replyError(w, http.StatusNotFound, "No such image: "+tc.image)
+					}
+				case "/images/create":
+					q := r.URL.Query()
+					if q.Get("fromImage") != repo || q.Get("tag") != digest {
+						replyError(w, http.StatusBadRequest, "pull did not use the pinned digest")
+						return
+					}
+					pulled = true
+					replyJSON(w, map[string]string{"status": "Pulled image"})
+				default:
+					unexpected(w, r)
+				}
+			})
+			ref, err := sourceDigestRef("source", tc.image)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("DROVER_LOCAL_NODE", "dest")
+			err = prepareDestinationImage("dest", "app", Service{Image: tc.image}, "original", ref, false)
+			if tc.pulledID == "original" && err != nil {
+				t.Fatal(err)
+			}
+			if tc.pulledID != "original" && (err == nil || !strings.Contains(err.Error(), "dest has different")) {
+				t.Fatalf("expected an image ID mismatch, got %v", err)
+			}
+			if !pulled {
+				t.Fatal("did not pull the pinned image")
+			}
+		})
+	}
+}
+
 func TestImageRepo(t *testing.T) {
 	for in, want := range map[string]string{
 		"postgres:18-alpine":                    "postgres",

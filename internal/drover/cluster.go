@@ -634,6 +634,9 @@ func (st *store) checkStacks(stacks string) error {
 	defer r.close()
 	head, err := r.Head()
 	if errors.Is(err, plumbing.ErrReferenceNotFound) {
+		if c := st.state.Commit; c != "" {
+			return fmt.Errorf("%s has no HEAD; restore a checkout containing registered commit %.12s", stacks, c)
+		}
 		return nil
 	}
 	if err != nil {

@@ -444,3 +444,25 @@ func TestRefreshWithoutCheckoutKeepsStacks(t *testing.T) {
 		t.Fatal("stack removed")
 	}
 }
+
+func TestRefreshWithUnbornCheckoutKeepsStacks(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git unavailable")
+	}
+	dir := t.TempDir()
+	stacks := filepath.Join(dir, stacksName)
+	gitOK(t, "init", "-q", "-b", "main", stacks)
+	s := registered()
+	s.File.Path = filepath.Join(stacks, "git", "compose.yml")
+	db := database{"git": s}
+	st := &store{dir: dir, state: stateFile{Commit: strings.Repeat("a", 40), Stacks: db}}
+	st.cfg.Git.URL = "https://example/compose.git"
+	b := &recorder{}
+	err := st.refresh(t.Context(), db, stacks, b, nil, selection{})
+	if _, ok := db["git"]; !ok || len(b.calls) != 0 {
+		t.Fatalf("refresh changed stacks: %v; calls: %v; error: %v", db, b.calls, err)
+	}
+	if err == nil || !strings.Contains(err.Error(), "no HEAD") {
+		t.Fatalf("expected a missing HEAD error, got %v", err)
+	}
+}
