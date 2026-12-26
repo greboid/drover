@@ -90,3 +90,20 @@ func TestDaemonSendsMessagesOnlyWhenAsked(t *testing.T) {
 		t.Fatalf("report %+v: %v", rep, err)
 	}
 }
+
+func TestRenderUnknownKind(t *testing.T) {
+	for _, tc := range []struct {
+		m    message
+		want string
+	}{
+		{message{Kind: "future", Data: []byte(`{}`)}, `"future" output; update it`},
+		{message{Kind: "future", Text: "fallback\n"}, "fallback\n"},
+	} {
+		if got := renderMessage(tc.m); !strings.Contains(got, tc.want) {
+			t.Errorf("rendered %q, want %q", got, tc.want)
+		}
+	}
+	if got := renderMessage(message{Kind: msgText}); got != "" {
+		t.Errorf("empty text rendered %q", got)
+	}
+}

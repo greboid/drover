@@ -214,7 +214,8 @@ func styled(w io.Writer) bool {
 	return ok && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb" && term.IsTerminal(int(f.Fd()))
 }
 
-// renderMessage formats m; unknown kinds render their text, if any.
+// renderMessage formats m; unknown kinds, from a newer daemon, render their text
+// or else a warning.
 func renderMessage(m message) string {
 	switch m.Kind {
 	case msgLine:
@@ -251,6 +252,9 @@ func renderMessage(m message) string {
 		return renderReport(m.Data, renderSnapshot)
 	case msgVolumeFiles:
 		return renderReport(m.Data, renderVolumeFiles)
+	}
+	if m.Kind != msgText && m.Text == "" {
+		return renderMessage(message{Kind: msgWarn, Spans: spans(fmt.Sprintf("this drover (%s) cannot show the daemon's %q output; update it", buildVersion, m.Kind))})
 	}
 	return m.Text
 }
