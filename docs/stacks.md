@@ -122,7 +122,7 @@ Each node uses a Compose dry run. The overview can use results up to a minute ol
 
 - changes to scheduled jobs;
 - newer images in the registry, as only images already on the node are compared;
-- secrets and mounted files of containers Adze created, as those do not record what they started with. An `apply` recreates such containers;
+- secrets and mounted files of containers Adze created without `KEEP_LABELS=drover.secrets,drover.files`, as those do not record what they started with. An `apply` recreates such containers;
 - anything about a stack that is being moved or renamed.
 
 ### Deployment history

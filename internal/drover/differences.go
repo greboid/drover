@@ -274,8 +274,8 @@ func dryRun(ctx context.Context, cli command.Cli, project *types.Project) (stack
 }
 
 // recordedInputsChanged is inputsChanged without the containers that carry no
-// record of their inputs, such as those Adze created. An apply recreates
-// these too, but whether anything differs is unknown.
+// record of their inputs, such as those Adze created without KEEP_LABELS. An
+// apply recreates these too, but whether anything differs is unknown.
 func recordedInputsChanged(p *types.Project, containers []api.ContainerSummary) []string {
 	var known []api.ContainerSummary
 	for _, c := range containers {
