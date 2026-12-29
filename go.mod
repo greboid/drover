@@ -5,7 +5,7 @@ go 1.27.2
 require (
 	filippo.io/age v1.4.0
 	g5d.dev/runcage v0.4.1
-	github.com/charmbracelet/x/ansi v0.12.2
+	github.com/charmbracelet/x/ansi v0.12.4
 	github.com/coder/websocket v1.8.17
 	github.com/compose-spec/compose-go/v2 v2.18.0
 	github.com/containerd/errdefs v1.0.0
