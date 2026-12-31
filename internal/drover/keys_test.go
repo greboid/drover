@@ -76,7 +76,7 @@ func TestKeyCommands(t *testing.T) {
 	if err := d.run([]string{"node", "a", "key", "list", "--full"}, "a", &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), old) || strings.Count(out.String(), "yes") != 3 {
+	if !strings.Contains(out.String(), old) || strings.Count(strings.ReplaceAll(out.String(), old, ""), "yes") != 3 {
 		t.Fatalf("list:\n%s", out.String())
 	}
 
