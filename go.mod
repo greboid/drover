@@ -3,6 +3,7 @@ module g5d.dev/drover
 go 1.27.2
 
 require (
+	codeberg.org/miekg/dns v0.6.158
 	filippo.io/age v1.4.0
 	g5d.dev/runcage v0.4.1
 	github.com/charmbracelet/x/ansi v0.12.4
@@ -18,7 +19,6 @@ require (
 	github.com/go-git/go-git/v5 v5.19.5
 	github.com/google/nftables v0.3.0
 	github.com/google/shlex v0.0.0-20191202100458-e7afc7fbc510
-	github.com/miekg/dns v1.1.74
 	github.com/moby/go-archive v0.3.3
 	github.com/moby/moby/api v1.57.1
 	github.com/moby/moby/client v0.6.4

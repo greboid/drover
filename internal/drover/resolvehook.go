@@ -10,7 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/miekg/dns"
+	"codeberg.org/miekg/dns"
+	"codeberg.org/miekg/dns/dnsutil"
 	"github.com/varlink/go/varlink"
 )
 
@@ -86,7 +87,7 @@ func (h resolveHook) resolve(questions []hookQuestion) hookReply {
 	var reply hookReply
 	answered := false
 	for _, q := range questions {
-		name := strings.ToLower(dns.Fqdn(q.Key.Name))
+		name := strings.ToLower(dnsutil.Fqdn(q.Key.Name))
 		if name != dnsSuffix && !strings.HasSuffix(name, "."+dnsSuffix) {
 			continue
 		}
@@ -103,14 +104,13 @@ func (h resolveHook) resolve(questions []hookQuestion) hookReply {
 			continue
 		}
 		for _, a := range addrs {
-			rr := &dns.A{Hdr: dns.RR_Header{Name: dns.Fqdn(q.Key.Name), Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: dnsTTL}, A: a.AsSlice()}
-			buf := make([]byte, dns.Len(rr))
-			n, err := dns.PackRR(rr, buf, 0, nil, false)
-			if err != nil {
+			// Only whole messages can be packed; the record is all that follows the header.
+			m := dns.Msg{Answer: []dns.RR{addressRecord(dnsutil.Fqdn(q.Key.Name), a)}}
+			if err := m.Pack(); err != nil {
 				slog.Error("resolver", "name", name, "err", err)
 				return rcode(dns.RcodeServerFailure)
 			}
-			reply.Answer = append(reply.Answer, hookAnswer{base64.StdEncoding.EncodeToString(buf[:n])})
+			reply.Answer = append(reply.Answer, hookAnswer{base64.StdEncoding.EncodeToString(m.Data[dns.MsgPrefixSize+dns.MsgHeaderSize:])})
 		}
 	}
 	if !answered {

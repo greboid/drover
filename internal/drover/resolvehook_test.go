@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/miekg/dns"
+	"codeberg.org/miekg/dns"
 	"github.com/varlink/go/varlink"
 )
 
@@ -89,9 +89,14 @@ func TestResolveHook(t *testing.T) {
 		t.Fatalf("agent = %+v", got)
 	}
 	raw, _ := base64.StdEncoding.DecodeString(got.Answer[0].Raw)
-	rr, _, err := dns.UnpackRR(raw, 0)
-	if a, ok := rr.(*dns.A); err != nil || !ok || a.A.String() != "10.128.0.9" || a.Hdr.Name != "agent.agent.drover." {
-		t.Errorf("answer = %v, %v", rr, err)
+	m := dns.Msg{Data: make([]byte, dns.MsgPrefixSize+dns.MsgHeaderSize)}
+	m.Data[dns.MsgPrefixSize+7] = 1 // answer count
+	m.Data = append(m.Data, raw...)
+	if err := m.Unpack(); err != nil || len(m.Answer) != 1 {
+		t.Fatalf("answer = %v, %v", m.Answer, err)
+	}
+	if a, ok := m.Answer[0].(*dns.A); !ok || a.Addr.String() != "10.128.0.9" || a.Hdr.Name != "agent.agent.drover." || a.Hdr.TTL != dnsTTL {
+		t.Errorf("answer = %v", m.Answer[0])
 	}
 	if got := ask("agent.agent.drover", dns.TypeAAAA); got.Rcode == nil || *got.Rcode != dns.RcodeSuccess || len(got.Answer) != 0 {
 		t.Errorf("AAAA = %+v", got)

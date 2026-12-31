@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"net"
@@ -13,9 +14,11 @@ import (
 	"sync"
 	"time"
 
+	"codeberg.org/miekg/dns"
+	"codeberg.org/miekg/dns/dnsconf"
+	"codeberg.org/miekg/dns/dnsutil"
 	"github.com/docker/cli/cli/command"
 	"github.com/docker/compose/v5/pkg/api"
-	"github.com/miekg/dns"
 	"github.com/moby/moby/client"
 )
 
@@ -24,6 +27,8 @@ const (
 	dnsTTL       = 5
 	dnsCacheTime = dnsTTL * time.Second
 	dnsTimeout   = 5 * time.Second
+	// The server closes an idle TCP connection even while a query on it is being answered.
+	dnsIdleTimeout = 3 * dnsTimeout
 )
 
 type addressParams struct {
@@ -104,7 +109,7 @@ func (r *resolver) listen(addrs []netip.Addr) error {
 	for a, srv := range r.servers {
 		if !slices.Contains(addrs, a) {
 			for _, s := range srv {
-				s.Shutdown()
+				s.Shutdown(context.Background())
 			}
 			delete(r.servers, a)
 		}
@@ -125,9 +130,9 @@ func (r *resolver) listen(addrs []netip.Addr) error {
 			errs = append(errs, fmt.Errorf("resolver: %w", err))
 			continue
 		}
-		srv := []*dns.Server{{PacketConn: pc, Handler: r}, {Listener: l, Handler: r}}
+		srv := []*dns.Server{{PacketConn: pc, Handler: r}, {Listener: l, Handler: r, IdleTimeout: dnsIdleTimeout}}
 		for _, s := range srv {
-			go s.ActivateAndServe()
+			go s.ListenAndServe()
 		}
 		r.servers[a] = srv
 		slog.Info("resolving", "suffix", dnsSuffix, "addr", hp)
@@ -138,7 +143,7 @@ func (r *resolver) listen(addrs []netip.Addr) error {
 func (r *resolver) stop() { r.listen(nil) }
 
 func upstreamServers(file string) ([]string, error) {
-	c, err := dns.ClientConfigFromFile(file)
+	c, err := dnsconf.FromFile(file)
 	if err != nil {
 		return nil, err
 	}
@@ -152,20 +157,20 @@ func upstreamServers(file string) ([]string, error) {
 	return out, nil
 }
 
-func (r *resolver) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
-	if len(q.Question) != 1 {
-		m := new(dns.Msg)
-		w.WriteMsg(m.SetRcode(q, dns.RcodeFormatError))
+func (r *resolver) ServeDNS(ctx context.Context, w dns.ResponseWriter, q *dns.Msg) {
+	// The server has only unpacked the question.
+	if err := q.Unpack(); err != nil {
+		dnsutil.SetReply(q).Rcode = dns.RcodeFormatError
+		io.Copy(w, q)
 		return
 	}
-	qs := q.Question[0]
-	name := strings.ToLower(qs.Name)
+	qname, qtype := dnsutil.Question(q)
+	name := strings.ToLower(qname)
 	if name != dnsSuffix && !strings.HasSuffix(name, "."+dnsSuffix) {
-		w.WriteMsg(r.forward(w, q))
+		io.Copy(w, r.forward(ctx, w, q))
 		return
 	}
-	m := new(dns.Msg)
-	m.SetReply(q)
+	m := dnsutil.SetReply(q)
 	m.Authoritative = true
 	addrs, err := r.lookup(name)
 	switch {
@@ -174,30 +179,33 @@ func (r *resolver) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 	case err != nil:
 		slog.Error("resolver", "name", name, "err", err)
 		m.Rcode = dns.RcodeServerFailure
-	case qs.Qtype == dns.TypeA || qs.Qtype == dns.TypeANY:
+	case qtype == dns.TypeA || qtype == dns.TypeANY:
 		for _, a := range addrs {
-			m.Answer = append(m.Answer, &dns.A{Hdr: dns.RR_Header{Name: qs.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: dnsTTL}, A: a.AsSlice()})
+			m.Answer = append(m.Answer, addressRecord(qname, a))
 		}
 	}
-	w.WriteMsg(m)
+	io.Copy(w, m)
 }
 
-func (r *resolver) forward(w dns.ResponseWriter, q *dns.Msg) *dns.Msg {
+func addressRecord(name string, a netip.Addr) *dns.A {
+	return &dns.A{Hdr: dns.Header{Name: name, Class: dns.ClassINET, TTL: dnsTTL}, Addr: a}
+}
+
+func (r *resolver) forward(ctx context.Context, w dns.ResponseWriter, q *dns.Msg) *dns.Msg {
 	r.mu.Lock()
 	upstream := r.upstream
 	r.mu.Unlock()
-	netw := "udp"
-	if _, ok := w.RemoteAddr().(*net.TCPAddr); ok {
-		netw = "tcp"
-	}
-	c := &dns.Client{Net: netw, Timeout: dnsTimeout}
+	c := dns.NewClient()
+	c.Dialer.Timeout = dnsTimeout
+	c.ReadTimeout = dnsTimeout
 	for _, u := range upstream {
-		if resp, _, err := c.Exchange(q, u); err == nil {
+		if resp, _, err := c.Exchange(ctx, q, dnsutil.Network(w), u); err == nil {
 			return resp
 		}
 	}
-	m := new(dns.Msg)
-	return m.SetRcode(q, dns.RcodeServerFailure)
+	m := dnsutil.SetReply(q)
+	m.Rcode = dns.RcodeServerFailure
+	return m
 }
 
 var errNoName = errors.New("no such name")
