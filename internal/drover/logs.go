@@ -13,10 +13,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/cli/cli/command"
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/moby/moby/api/pkg/stdcopy"
+	"github.com/moby/moby/api/types/events"
 	"github.com/moby/moby/client"
 )
 
@@ -25,6 +28,9 @@ const defaultLogTail = "100"
 type logsParams struct {
 	Project, Service, Since, Tail string
 	Follow, Timestamps            bool
+
+	// restarted skips what the container wrote before it last stopped.
+	restarted bool
 }
 
 // logContextWriter carries cancellation through the command dispatch without
@@ -204,6 +210,9 @@ func nodeLogs(n nodeCtx, host string, p logsParams, w io.Writer) error {
 		if p.Service != "" {
 			filters = filters.Add("label", api.ServiceLabel+"="+p.Service)
 		}
+		if p.Follow {
+			return none{}, followLogs(ctx, d, host, p, filters, w)
+		}
 		cs, err := d.Client().ContainerList(ctx, client.ContainerListOptions{All: true, Filters: filters})
 		if err != nil {
 			return none{}, err
@@ -219,14 +228,76 @@ func nodeLogs(n nodeCtx, host string, p logsParams, w io.Writer) error {
 			ids = append(ids, c.ID)
 		}
 		return none{}, parallelLogs(ids, func(id string) error {
-			err := readContainerLogs(ctx, d, host, id, p, out)
-			if err != nil && p.Follow && ctx.Err() == nil {
-				fmt.Fprintf(out, "Error: %s/%s: %v\n", host, shortID(id), err)
-			}
-			return err
+			return readContainerLogs(ctx, d, host, id, p, out)
 		})
 	})
 	return err
+}
+
+// followLogs also reads containers that start later, until ctx is cancelled.
+func followLogs(ctx context.Context, d *command.DockerCli, host string, p logsParams, filters client.Filters, w io.Writer) error {
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+	// Watching from before the list leaves no gap for a container to start in.
+	watch := filters.Clone().Add("type", string(events.ContainerEventType)).Add("event", string(events.ActionStart))
+	started := d.Client().Events(ctx, client.EventsListOptions{Since: time.Now().Format(time.RFC3339Nano), Filters: watch})
+	cs, err := d.Client().ContainerList(ctx, client.ContainerListOptions{All: true, Filters: filters})
+	if err != nil {
+		return err
+	}
+
+	out := &lockedLogWriter{w: w, cancel: cancel}
+	done := make(chan string)
+	reading := map[string]bool{}
+	again := map[string]bool{}
+	read := map[string]bool{}
+	start := func(id string, p logsParams) {
+		reading[id] = true
+		wg.Go(func() {
+			err := readContainerLogs(ctx, d, host, id, p, out)
+			// A replaced container can be removed before it is read.
+			if err != nil && ctx.Err() == nil && !cerrdefs.IsNotFound(err) {
+				fmt.Fprintf(out, "Error: %s/%s: %v\n", host, shortID(id), err)
+			}
+			select {
+			case done <- id:
+			case <-ctx.Done():
+			}
+		})
+	}
+	readStarted := func(id string) {
+		next := p
+		next.Tail = "all"
+		next.Since = ""
+		next.restarted = read[id]
+		start(id, next)
+	}
+	for _, c := range cs.Items {
+		start(c.ID, p)
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-started.Err:
+			return fmt.Errorf("watching for started containers: %w", err)
+		case e := <-started.Messages:
+			if reading[e.Actor.ID] {
+				again[e.Actor.ID] = true
+			} else {
+				readStarted(e.Actor.ID)
+			}
+		case id := <-done:
+			delete(reading, id)
+			read[id] = true
+			if again[id] {
+				delete(again, id)
+				readStarted(id)
+			}
+		}
+	}
 }
 
 func readContainerLogs(ctx context.Context, d *command.DockerCli, host, id string, p logsParams, out io.Writer) error {
@@ -237,6 +308,9 @@ func readContainerLogs(ctx context.Context, d *command.DockerCli, host, id strin
 	name := strings.TrimPrefix(inspect.Container.Name, "/")
 	if name == "" {
 		name = shortID(id)
+	}
+	if state := inspect.Container.State; p.restarted && state != nil && !strings.HasPrefix(state.FinishedAt, "0001-") {
+		p.Since = state.FinishedAt
 	}
 	logs, err := d.Client().ContainerLogs(ctx, id, client.ContainerLogsOptions{
 		ShowStdout: true, ShowStderr: true, Tail: p.Tail, Since: p.Since,

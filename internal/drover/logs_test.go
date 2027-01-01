@@ -1,6 +1,7 @@
 package drover
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -93,6 +94,10 @@ func TestLogsFollowDisconnect(t *testing.T) {
 			close(started)
 			<-r.Context().Done()
 			close(stopped)
+		case "/events":
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
 		default:
 			unexpected(w, r)
 		}
@@ -125,6 +130,69 @@ func TestLogsFollowDisconnect(t *testing.T) {
 	}
 }
 
+func TestLogsFollowStarted(t *testing.T) {
+	t.Setenv("DROVER_LOCAL_NODE", "a")
+	start := make(chan string)
+	socket := fakeDocker(t, func(w http.ResponseWriter, r *http.Request, path string) {
+		q := r.URL.Query()
+		switch path {
+		case "/events":
+			for _, want := range []string{`"start"`, `"container"`, "com.docker.compose.project=git", "com.docker.compose.service=db"} {
+				if !strings.Contains(q.Get("filters"), want) {
+					t.Errorf("events filters lack %s: %s", want, q.Get("filters"))
+				}
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.(http.Flusher).Flush()
+			for {
+				select {
+				case id := <-start:
+					json.NewEncoder(w).Encode(map[string]any{"Type": "container", "Action": "start", "Actor": map[string]any{"ID": id}})
+					w.(http.Flusher).Flush()
+				case <-r.Context().Done():
+					return
+				}
+			}
+		case "/containers/json":
+			replyJSON(w, []map[string]any{{"Id": "c1"}})
+		case "/containers/c1/json", "/containers/c2/json":
+			id := strings.Split(path, "/")[2]
+			replyJSON(w, map[string]any{"Id": id, "Name": "/git-db-" + id, "State": map[string]any{"FinishedAt": "2027-01-01T00:00:00.5Z"}, "Config": map[string]any{"Tty": true}})
+		case "/containers/c1/logs", "/containers/c2/logs":
+			io.WriteString(w, "tail="+q.Get("tail")+" since="+q.Get("since")+"\n")
+		default:
+			unexpected(w, r)
+		}
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	out, in := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := nodeLogs(nodeCtx{ctx: ctx, docker: socket}, "a", logsParams{Project: "git", Service: "db", Follow: true, Tail: "5"}, in)
+		in.Close()
+		done <- err
+	}()
+	lines := bufio.NewReader(out)
+	for _, step := range []struct{ start, want string }{
+		{"", "a/git-db-c1 | tail=5 since=\n"},
+		{"c2", "a/git-db-c2 | tail= since=\n"},
+		{"c1", "a/git-db-c1 | tail= since=1798761600.500000000\n"},
+	} {
+		if step.start != "" {
+			start <- step.start
+		}
+		if got, err := lines.ReadString('\n'); err != nil || got != step.want {
+			t.Fatalf("got %q, %v, want %q", got, err, step.want)
+		}
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("cancelled follow did not stop")
+	}
+}
+
 func TestWebLogs(t *testing.T) {
 	s, _ := testWeb(t, grantWhoIs("*"), nil)
 	original := s.run
@@ -144,7 +212,7 @@ func TestWebLogs(t *testing.T) {
 		}
 	}
 	page := get(h, "/logs/web?service=backup&node=a")
-	for _, want := range []string{`id="logs-form"`, `value="backup" selected`, `value="a" selected`, `/logs/web/stream`} {
+	for _, want := range []string{`id="logs-form"`, `value="backup" selected`, `value="a" selected`, `/logs/web/stream`, `/static/logs.js`} {
 		if !strings.Contains(page.Body.String(), want) {
 			t.Errorf("logs page missing %q", want)
 		}

@@ -178,7 +178,7 @@ drover stack git logs forgejo --tail 50 --timestamps --follow
 drover stack backups logs bailer --node srv-a --since 24h > backup.log
 ```
 
-Restart `--follow` (or `-f`) after Drover recreates the containers.
+`--follow` (or `-f`) runs until interrupted and includes containers that start later, such as recreated ones. Restart it after the stack moves to another node. Each node needs a build that supports this; on older builds the stream ends when its containers stop.
 
 ## Working inside containers
 

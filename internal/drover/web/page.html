@@ -10,6 +10,7 @@
 <script src="/static/vendor/xterm/xterm.js" defer></script>
 <script src="/static/vendor/xterm/addon-fit.js" defer></script>
 <script src="/static/terminal.js" defer></script>{{end}}
+{{if .Logs}}<script src="/static/logs.js" defer></script>{{end}}
 </head>
 <body{{if .Live}} data-live{{end}}{{with .Job}}{{if not .Done}} data-job="{{.Href}}" data-from="{{.Sent}}"{{end}}{{end}}>
 <div id="live">{{template "live" .}}</div>
@@ -932,20 +933,38 @@
 {{end}}
 
 {{define "logs"}}
+<div class="logs">
 <nav class="crumbs"><a href="/stacks">Stacks</a><span>/</span><a href="/stacks/{{.Stack}}">{{.Stack}}</a><span>/</span></nav>
-<header class="head"><div><h1>Logs</h1></div><p class="meta" id="logs-status" role="status"></p></header>
-<form id="logs-form" action="{{.Stream}}" method="get" class="forms file-form">
+<header class="head"><h1>Logs</h1>
+<div class="head-actions"><span class="muted" id="logs-count"></span>
+<button type="button" class="btn" id="logs-follow" aria-pressed="true"><span class="dot"></span><span id="logs-status" role="status"></span></button>
+<button class="btn" type="submit" form="logs-form" name="download" value="1" title="Download the selected logs, ignoring the container, text and level filters">Download</button></div></header>
+<section class="logs-panel">
+<form id="logs-form" action="{{.Stream}}" method="get" class="file-form" data-stack="{{.Stack}}">
 <label>Service or job<select name="service"><option value="">All</option>{{range .Services}}<option value="{{.}}"{{if eq . $.Service}} selected{{end}}>{{.}}</option>{{end}}</select></label>
-<label>Node<select name="node"><option value="">All</option>{{range .Nodes}}<option value="{{.}}"{{if eq . $.Node}} selected{{end}}>{{.}}</option>{{end}}</select></label>
-<label>Lines per container<input name="tail" pattern="[0-9]+|all" title="Number of lines or all" value="100" required class="short"></label>
-<label>Since<input name="since" placeholder="1h" class="short"></label>
-<label class="check"><input type="checkbox" name="timestamps" checked> Timestamps</label>
-<label class="check"><input type="checkbox" name="follow"> Follow</label>
-<button class="btn primary" type="submit">Show logs</button>
-<button class="btn" type="button" id="logs-stop" disabled>Stop</button>
-<button class="btn" type="submit" name="download" value="1">Download</button>
+<label{{if lt (len .Nodes) 2}} hidden{{end}}>Node<select name="node"><option value="">All</option>{{range .Nodes}}<option value="{{.}}"{{if eq . $.Node}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label hidden>Container<select id="logs-container"><option value="">All</option></select></label>
+<label>Lines per container<select name="tail"><option selected>100</option><option>500</option><option>1000</option><option>5000</option><option value="all">All</option></select></label>
+<label>Since<input name="since" placeholder="Any time" title="A duration such as 1h, or a time" list="logs-since" class="short" autocomplete="off"></label>
+<datalist id="logs-since"><option value="5m"></option><option value="15m"></option><option value="1h"></option><option value="6h"></option><option value="24h"></option></datalist>
+<span class="spacer"></span>
+<label class="check"><input type="checkbox" name="timestamps" id="logs-timestamps" checked> Timestamps</label>
+<label class="check"><input type="checkbox" id="logs-wrap" checked> Wrap</label>
 </form>
-<pre class="terminal logs-output" id="logs-output"></pre>
+<div class="logs-filters">
+<span class="logs-search"><input type="search" id="logs-search" class="filter" placeholder="Filter lines" aria-label="Filter lines" autocomplete="off" spellcheck="false"><button type="button" id="logs-regex" class="mono" aria-pressed="false" aria-label="Regular expression" title="Regular expression">.*</button></span>
+<div class="log-levels" role="group" aria-label="Levels">
+<button type="button" data-level-filter="error" aria-pressed="false"><span class="dot"></span>Error <span class="count">0</span></button>
+<button type="button" data-level-filter="warn" aria-pressed="false"><span class="dot"></span>Warning <span class="count">0</span></button>
+<button type="button" data-level-filter="info" aria-pressed="false"><span class="dot"></span>Info <span class="count">0</span></button>
+<button type="button" data-level-filter="debug" aria-pressed="false"><span class="dot"></span>Debug <span class="count">0</span></button>
+<button type="button" data-level-filter="other" aria-pressed="false"><span class="dot"></span>Other <span class="count">0</span></button>
+</div>
+</div>
+<div class="logs-view"><div class="logs-output" id="logs-output" tabindex="0" aria-label="Log lines"></div>
+<button type="button" class="btn primary small" id="logs-latest" hidden></button></div>
+</section>
+</div>
 {{end}}
 
 {{define "terminal"}}

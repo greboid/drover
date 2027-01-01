@@ -120,6 +120,7 @@ With `web.port` set in [config.yml](configuration.md#configyml), each daemon ser
 
 - Pages update live. Reload file and key pages to refresh them. The overview updates usage, disk, volume and backup figures every minute.
 - You can leave the page while an action runs. Open its output again from the sidebar.
+- The logs page follows the containers. Filter the loaded lines by text, regular expression, level or container; the filters are kept in the page's address. Levels are guessed from each line.
 - Set flags in the action dialog or open the options menu. When a member is unreachable, the dashboard asks whether to proceed with `--without-peer`.
 - Downloading a volume uses `--live` when running containers use it.
 - A file uploaded into a container belongs to the container's user and has mode 0644, unless others are given.
